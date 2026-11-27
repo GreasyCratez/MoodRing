@@ -1,0 +1,69 @@
+# MoodRing design notes
+
+Sources: the MOOD MKII manual and MIDI manual (chasebliss.com), the user's photos of the pedal. The Max for Live
+"Chase Bliss Mood MK2 MIDI controller" page refused automated access (HTTP 403), so the CC map comes from the official
+MIDI manual alone.
+
+## Files
+
+* `common/mood_engine.h` the DSP (no framework): resampled clock core, wet channel, micro-looper, ramper.
+* `common/mood_params.h` the frozen parameter order and the CC map.
+* `plugins/MoodRing/src/MoodRing.cpp` parameters, ramping/expression/tap, CC in/out, preset slots, worker thread.
+* `tools/make_skin.py` the whole skin from code (one layout table for TUI.json and the previews).
+* `tests/dsp_test.cpp`, `tests/plugin_e2e.cpp`.
+
+## Engine
+
+* **Clock.** The effect core runs at Fc = 2k..64k (eleven steps at the MIDI manual's thresholds, or continuous with
+  SMOOTH). Input reaches it through linear interpolation with no anti-alias filter (low clocks alias on purpose),
+  output returns through linear interpolation and a gentle reconstruction low-pass (CLASSIC: zero-order hold, plus
+  noise that grows as the clock drops). Buffers are in core samples, so the clock scales every time and pitch.
+* **Buffers.** Looper 65536 core samples (FULL: 1 s at 64k .. 32 s at 2k; HALF = 32768, the MKI's 0.5-16 s, which
+  matches the published MKI range). Wet ring 32768.
+* **Reverb.** Input diffusion (4 allpasses, gain from MODIFY), 8 taps spread over a size set by TIME, recirculation
+  through 2 more allpasses. MODIFY 0 = discrete multi-tap, max = smooth reverb. TIME glides, so moving it bends the
+  cluster (the manual's "wild modulation"). CLASSIC adds a short comb in the loop (ringy trails).
+* **Delay.** TIME crossfades between read heads (no pitch bends; CLASSIC slides the head instead). MODIFY max = feedback
+  exactly 1 (loops forever). Spread = ping-pong that mirrors the input's panning.
+* **Slip.** Two-grain shifter over a continuously written buffer; MODIFY in semitone steps: noon neutral, clockwise to
+  2x forward, counter-clockwise reverse (1x just left of noon to 2x at the minimum). Freeze stops the writing.
+* **Looper.** Always records input + wet output while bypassed; engaging loops the last buffer's worth (or the wet
+  TIME with Sync Loop>Wet, or a power-of-two number of beats when following the tempo). Env: an envelope over the
+  input repeats the current slice while it is above the MODIFY threshold. Tape: MIDI-table speeds, LENGTH shortens
+  (CLASSIC: chops). Stretch: two grains re-seeded from a centre that moves at the MIDI-table rate. Overdub writes the
+  clean input; FADE < max decays old material per pass; NO DUB replaces; CLASSIC + NO DUB mutes the loop while dubbing.
+* **Mix.** Dry and effect both full at noon (dry falls above noon, effect below). Both channels off: unity dry.
+  DRY KILL removes it always. BALANCE: wet only at 0, even at noon, loop only at 127.
+* **Ramping.** The CONTROL dips choose knobs. BOUNCE: continuous motion between the knob and 0 (SWEEP B) or 127
+  (SWEEP T), waveform morphing through the five shapes; off: one ramp when a channel turns on. RAMP SPEED: 30 s per
+  cycle at 0 down to 0.1 s at 127. Ramping (CC52) Stop pauses it.
+
+## Interpretations (the manuals do not say)
+
+* Slip's reverse side layout, Env's threshold range, all time ranges in ms, reverb tap pattern, ramp speed range.
+* Sync Wet>Loop: TIME picks 1/16, 1/8, 1/4, 1/3, 1/2 or 1x the loop length.
+* Clock division: the note value one MPC beat stands for; synced note values are relative to it (quarter = identity).
+  Delays that do not fit the buffer at the current clock halve until they do (as the MIDI manual describes).
+
+## Where the plugin differs from the pedal
+
+* **MIDI Clock defaults to Ignore.** The MPC always has a tempo; the pedal only syncs when it receives clock.
+* **Freeze / Overdub are switches** (no footswitch hold on a touch screen). LATCH is kept for the CC map and presets.
+* **MIX stays MIX while ramping**; RAMP SPEED is its own knob (HIDDEN tab, centre bottom). On the pedal the MIX knob
+  turns into ramp speed.
+* **Expression:** the MPC has no expression input; EXPRESSION (CC100) takes over from ramping when Exp Active is on
+  (a plugin-only switch standing for "a pedal is plugged in"). POLARITY reverses it.
+* **Not modelled:** Synth Mode (needs MIDI notes; MPC effects get none), true bypass, the hidden-menu footswitch combo,
+  factory reset.
+
+## CPU
+
+x86 (this PC), 64k clock, 128-frame blocks: bypass 0.16 %, reverb 0.85 %, delay 0.38 %, slip 0.45 %, tape 0.30 %,
+stretch 0.50 %, env 0.36 %; worst combination 1.3 % (DSP test). host_sim average 0.18 %. TouchEQ (0.66 %) and
+DualBank (1.1 %) run on the Key 61, so this should fit, but it is unverified on the device. Lower clocks cost less.
+The worker thread (presets, LEDs, momentary buttons, CC announcements) runs at low priority, never in process().
+
+## Status (0.1.0, 2026-11-20)
+
+Built, all offline checks pass (DSP tests, validator 0 errors, host_sim 20/20, end-to-end). Not yet on the MPC:
+skin rendering on hardware, Q-Link banking, CPU, the LED refresh, the legend buttons.
