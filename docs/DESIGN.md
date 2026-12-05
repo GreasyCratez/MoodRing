@@ -6,9 +6,9 @@ MIDI manual alone.
 
 ## Files
 
-* `common/mood_engine.h` the DSP (no framework): resampled clock core, wet channel, micro-looper, ramper.
-* `common/mood_params.h` the frozen parameter order and the CC map.
-* `plugins/MoodRing/src/MoodRing.cpp` parameters, ramping/expression/tap, CC in/out, preset slots, worker thread.
+* `src/mood_engine.h` the DSP (no framework): resampled clock core, wet channel, micro-looper, ramper.
+* `src/mood_params.h` the frozen parameter order and the CC map.
+* `src/MoodRing.cpp` parameters, ramping/expression/tap, the preset hold, deferred reset.
 * `tools/make_skin.py` the whole skin from code (one layout table for TUI.json and the previews).
 * `tests/dsp_test.cpp`, `tests/plugin_e2e.cpp`.
 
@@ -61,9 +61,38 @@ MIDI manual alone.
 x86 (this PC), 64k clock, 128-frame blocks: bypass 0.16 %, reverb 0.85 %, delay 0.38 %, slip 0.45 %, tape 0.30 %,
 stretch 0.50 %, env 0.36 %; worst combination 1.3 % (DSP test). host_sim average 0.18 %. TouchEQ (0.66 %) and
 DualBank (1.1 %) run on the Key 61, so this should fit, but it is unverified on the device. Lower clocks cost less.
-The worker thread (presets, LEDs, momentary buttons, CC announcements) runs at low priority, never in process().
+No threads of its own and no calls into the host since 0.1.3 (see below).
 
 ## Status (0.1.0, 2026-11-20)
 
 Built, all offline checks pass (DSP tests, validator 0 errors, host_sim 20/20, end-to-end). Not yet on the MPC:
 skin rendering on hardware, Q-Link banking, CPU, the LED refresh, the legend buttons.
+
+## Crash fix (0.1.3, 2026-12-04)
+
+Reported: MPCs crashing now and then with MoodRing loaded (the user's Key 61 and another user). The Key 61's Sentry
+marker shows an MPC crash on 2026-11-29 07:47:45 UTC; the dump had already been uploaded and deleted and the journal
+does not survive a reboot, so no log names the cause. What MoodRing 0.1.0-0.1.2 did that a plain effect does not:
+
+1. A worker thread called `audioMasterAutomate` (the host's "parameter changed" callback) from outside the audio
+   and UI threads: the loop LED blinked while the looper was listening (always), about twice a second per instance,
+   for as long as the plugin existed, including during project load and plugin removal. Also preset recalls (a burst
+   of up to 40 calls), momentary-button releases and received CCs.
+2. On project load the framework restores parameters first and preset slots second; in between the worker saw the
+   Preset toggle "move" and recalled a stale slot, writing parameters and calling the host in the middle of the load.
+3. prepare()/reset() arrive on the UI thread and could reset the engine while process() ran. Memory-safe (every
+   buffer index is masked or clamped), but with SMOOTH on the clock could read 0 and put a NaN (0/0) in the tone
+   filter, silencing the wet channel.
+4. MIDI in/out code that cannot work on an MPC (no MIDI to effects, plugin MIDI out dropped) but still made host calls
+   from the audio thread.
+
+0.1.3 removes all four: no thread, no host calls at all (tested: zero `audioMasterAutomate`/MIDI calls, no new
+thread), LEDs drawn by the skin from Wet On / Freeze / Loop On / Overdub, TAP and SAVE act on every flip of their
+parameter, the preset toggle holds a slot's values pedal-style (audio thread only, nothing written back), and
+prepare()/reset() only raise flags handled at the start of the next block. The engine also refuses a clock below
+1 kHz and recomputes filter coefficients at most every 0.2 % of clock change (SMOOTH glides used to do it every
+sample). Stress test: audio on one thread, suspend/resume, sample-rate changes, parameter writes and state
+save/load on another; ThreadSanitizer finds no race in MoodRing's code (the ones it reports are in the SDK
+framework's own prepare/sample-rate flags, shared by every SDK plugin).
+
+The two LED parameters (indices 50, 51) stay in the list so saved projects keep their order; nothing writes them.

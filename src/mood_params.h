@@ -29,6 +29,8 @@ enum P
     kMidiClock, kRamping, kDivWet, kDivLoop, kTap, kExpression, kExpActive, kMidiCh, kSaveL, kSaveR,
     // --- read-only, for the screen ------------------------------------------------------------------------------
     kWetLed, kLoopLed,
+    // --- BENT page (0.2.0, appended): circuit bends, all inert while Bend is down -----------------------------------
+    kBXtal, kBFinger, kBRot, kBAddr, kBStarve, kBCross, kBPins, kBend,
     kNumParams
 };
 
@@ -44,6 +46,7 @@ constexpr int kCC[kNumParams] = {
     71, 72, 73, 74, 75, 76, 77, 78,
     51, 52, 53, 54, 93, 100, -1, -1, -1, -1,
     -1, -1,
+    -1, -1, -1, -1, -1, -1, -1, -1,
 };
 
 // Three-way toggles: the CC value sent for each position, and how a received value is read (MIDI manual p.3-4:

@@ -171,6 +171,10 @@ struct Settings
     double quarterSec = 0.0;
     float divWet = 1.0f, divLoop = 1.0f;     // quarter notes per beat (clock division)
     double tapSec = 0.0;                      // > 0: tap tempo sets the delay time
+    // BENT page (0.2.0): circuit bends. All of them do nothing while bend is false (the stock pedal).
+    bool bend = false;
+    float bXtal = 0, bFinger = 0, bRot = 0, bAddr = 0, bStarve = 0, bCross = 0;   // 0..127
+    int bPins = 1;                            // Bit Rot targets: 0 LSB, 1 MID, 2 MSB
 };
 
 // ----------------------------------------------------------------------------------------------------------------
@@ -189,7 +193,7 @@ public:
 
     void prepare(float fs)
     {
-        fs_ = fs;
+        fs_ = fs > 1000.0f && fs < 400000.0f ? fs : 48000.0f;
         reset();
     }
 
@@ -204,7 +208,7 @@ public:
         loopGain_ = 0.0f; wetInGain_ = 0.0f; wetOutGain_ = 1.0f; dryGain_ = 1.0f; effGain_ = 0.0f;
         prevWetOn_ = prevLoopOn_ = false; wetSilent_ = true;
         env_ = 0.0f; stutter_ = false;
-        fcSmooth_ = 0.0f;
+        fcSmooth_ = fcTarget_;
         lastWetOutL_ = lastWetOutR_ = 0.0f;
         dlyCur_ = dlyOld_ = -1.0f; dlyXf_ = 1.0f;
         for (auto& g : slip_) g = SlipGrain{};
@@ -214,6 +218,8 @@ public:
         center_ = 0.0;
         panPh_ = 0.0f;
         revS_ = -1.0f;
+        bendMul_ = 1.0f; bendCtl_ = 0; fingerV_ = fingerT_ = 0.0f; fingerTimer_ = 0; inEnv_ = outEnv_ = 0.0f;
+        stallBlocks_ = 0; addrMask_ = 0; addrTimer_ = 0; starveEnv_ = 0.0f; starveOpen_ = true; rotP_ = 0.0f;
     }
 
     // --- read-outs for the screen ------------------------------------------------------------------------------
@@ -238,6 +244,7 @@ public:
         if (s.wetOn && !prevWetOn_ && !s.trails) clearWet();
         prevLoopOn_ = s.loopOn; prevWetOn_ = s.wetOn;
         s_ = s;
+        if (!s_.bend) { bendMul_ = 1.0f; addrMask_ = 0; rotP_ = 0.0f; }
         if (!s_.loopOn) state_ = kListening;
         fcTarget_ = clockHz(s.clock, s.smooth);
         if (fcSmooth_ <= 0.0f) fcSmooth_ = fcTarget_;
@@ -261,8 +268,15 @@ public:
             // clock
             if (s_.smooth) fcSmooth_ += smClock * (fcTarget_ - fcSmooth_);
             fc_ = s_.smooth ? fcSmooth_ : fcTarget_;
+            if (s_.bend)
+            {
+                if (--bendCtl_ <= 0) bendControl(xL, xR);
+                // Clamp to updateCoefs' range before the step is taken: FINGER/CROSS can ask for 8x a 64k clock
+                // (11+ core ticks per host sample), and a clock outside the range made updateCoefs run every sample.
+                fc_ = std::clamp(fc_ * bendMul_, 100.0f, 70000.0f);
+            }
             const double step = (double)fc_ / (double)fs_;
-            if (std::fabs(fc_ - coefFc_) > 1.0f) updateCoefs();
+            if (std::fabs(fc_ - coefFc_) > 0.002f * coefFc_) updateCoefs();   // 0.2 %: not every sample while SMOOTH glides
             acc_ += step;
             while (acc_ >= 1.0)
             {
@@ -322,6 +336,7 @@ private:
             // always listening: record the input and whatever the wet channel is making
             loopL_[lw_] = xL + lastWetOutL_;
             loopR_[lw_] = xR + lastWetOutR_;
+            if (rotP_ > 0.0f) { loopL_[lw_] = rot(loopL_[lw_]); loopR_[lw_] = rot(loopR_[lw_]); }
             lw_ = (lw_ + 1) & (kLoopMax - 1);
         }
         else
@@ -360,6 +375,7 @@ private:
             toneL1_ += toneA_ * (wL - toneL1_); toneL2_ += toneA_ * (toneL1_ - toneL2_);
             toneR1_ += toneA_ * (wR - toneR1_); toneR2_ += toneA_ * (toneR1_ - toneR2_);
             wL = toneL2_; wR = toneR2_;
+            if (rotP_ > 0.0f) { wL = rot(wL); wR = rot(wR); }   // the wet RAM's data lines are shorted too
             const float outT = (s_.wetOn || s_.trails) ? 1.0f : 0.0f;
             wetOutGain_ += sm * (outT - wetOutGain_);
             wL *= wetOutGain_; wR *= wetOutGain_;
@@ -384,16 +400,21 @@ private:
             yL += noiseAmt_ * rng_.next();
             yR += noiseAmt_ * rng_.next();
         }
+        if (s_.bend && s_.bStarve > 0.5f) starve(yL, yR);
     }
 
     void updateCoefs()
     {
+        // Never trust fc_ blindly: a clock of 0 (or NaN) here made toneA_ = 0/0 = NaN, which silences the wet
+        // channel for good (0.1.0-0.1.2, SMOOTH on, engine reset racing a block).
+        // (0.2.0: the XTAL bend takes the clock down to 125 Hz, so the floor is 100 Hz)
+        if (!(fc_ >= 100.0f && fc_ <= 70000.0f)) fc_ = std::clamp(fcTarget_ > 0.0f ? fcTarget_ : 64000.0f, 100.0f, 70000.0f);
         coefFc_ = fc_;
         smCore_ = 1.0f - std::exp(-1.0f / (0.005f * fc_));     // 5 ms
         recon_ = 1.0f - std::exp(-2.0f * kPi * std::min(0.42f * fc_, 0.45f * fs_) / fs_);
         const float toneHz = 18000.0f * std::pow(0.035f, std::clamp(s_.tone / 127.0f, 0.0f, 1.0f));
         toneA_ = 1.0f - std::exp(-2.0f * kPi * std::min(toneHz, 0.45f * fc_) / fc_);
-        const float lo = 1.0f - std::log2(fc_ / 2000.0f) / 5.0f;   // 1 at 2k, 0 at 64k
+        const float lo = std::clamp(1.0f - std::log2(fc_ / 2000.0f) / 5.0f, 0.0f, 1.0f);   // 1 at 2k, 0 at 64k
         noiseAmt_ = 0.006f * lo * lo;
         toneFor_ = s_.tone;
     }
@@ -442,8 +463,9 @@ private:
     {
         double q = p;
         if (q < 0.0 || q >= (double)loopLen_) { q = std::fmod(q, (double)loopLen_); if (q < 0) q += loopLen_; }
-        const int i0 = (int)q;
+        int i0 = (int)q;
         const float f = (float)(q - i0);
+        if (addrMask_) i0 = (i0 ^ addrMask_) % loopLen_;   // ADDR SKIP: shorted address lines
         const int a = (loopStart_ + i0) & (kLoopMax - 1);
         const int b = (loopStart_ + (i0 + 1 >= loopLen_ ? 0 : i0 + 1)) & (kLoopMax - 1);
         if (s_.classic) { l = loopL_[a]; r = loopR_[a]; return; }
@@ -460,6 +482,7 @@ private:
         const float k = s_.fade >= 126.5f && !s_.noDub ? 1.0f : fb;
         loopL_[i] = loopL_[i] * k + xL;
         loopR_[i] = loopR_[i] * k + xR;
+        if (rotP_ > 0.0f) { loopL_[i] = rot(loopL_[i]); loopR_[i] = rot(loopR_[i]); }
     }
 
     void degradeAt(double p)   // CLASSIC: loops slowly deteriorate as they play
@@ -838,6 +861,100 @@ private:
     bool prevWetOn_ = false, prevLoopOn_ = false, wetSilent_ = true;
     int silentCount_ = 1 << 20;
     float lastWetOutL_ = 0, lastWetOutR_ = 0;
+    // ===== BENT page (0.2.0) ===================================================================================
+    // Control rate (every 32 host samples while BEND is up): the bent clock multiplier, the address mask, the rot rate.
+    //   XTAL    a pot across the clock crystal: the clock goes down to 1/16 of the CLOCK knob (125 Hz at 2k), past
+    //           the pedal's own range, with every buffer slowing and aliasing with it (PT2399 pin-6 / SK-1 clock bend).
+    //   FINGER  a finger on the crystal: the clock wanders (smooth random) and is pulled by the input level.
+    //   CROSS   the wet channel's output wired into the clock: loud wet sound speeds everything up (cross-clock).
+    //   STARVE  a pot in series with the supply: the clock sags on loud passages, sometimes nearly stalls (a reset),
+    //           the converter loses bits and quiet sound sputters out (voltage-drop crash, dying battery).
+    //   BIT ROT a data line touching its neighbour: random bit flips in what is written to the loop RAM and read from
+    //           the wet RAM; flips in the loop are recorded, so they pile up pass after pass (PINS: which bits).
+    //   ADDR    shorted address lines: the looper's read index is XORed with 1-4 high address bits while the
+    //           contact is made, so playback jumps around the loop in power-of-two chunks (Permut8-style).
+    void bendControl(float xL, float xR)
+    {
+        bendCtl_ = 32;
+        const float blk = 32.0f / fs_;
+        const float x = std::clamp(s_.bXtal / 127.0f, 0.0f, 1.0f);
+        const float fi = std::clamp(s_.bFinger / 127.0f, 0.0f, 1.0f);
+        const float cr = std::clamp(s_.bCross / 127.0f, 0.0f, 1.0f);
+        const float st = std::clamp(s_.bStarve / 127.0f, 0.0f, 1.0f);
+        const float rt = std::clamp(s_.bRot / 127.0f, 0.0f, 1.0f);
+        const float ad = std::clamp(s_.bAddr / 127.0f, 0.0f, 1.0f);
+        const float a = std::fabs(xL) + std::fabs(xR);
+        inEnv_ += (a > inEnv_ ? 0.5f : 0.02f) * (a - inEnv_);
+        const float w = std::fabs(lastWetOutL_) + std::fabs(lastWetOutR_);
+        outEnv_ += (w > outEnv_ ? 0.5f : 0.03f) * (w - outEnv_);
+        float oct = -4.0f * x;                                            // XTAL: down to 1/16
+        if (fi > 0.0f)
+        {   // FINGER: a new random target every 30..180 ms, glided to
+            if (--fingerTimer_ <= 0)
+            {
+                fingerT_ = brng_.next();
+                fingerTimer_ = (int)((0.03f + 0.15f * brng_.uni()) / blk) + 1;
+            }
+            fingerV_ += 0.12f * (fingerT_ - fingerV_);
+            oct += fi * (0.9f * fingerV_ + 1.2f * std::min(inEnv_, 1.0f));
+        }
+        if (cr > 0.0f) oct += cr * 2.0f * std::min(outEnv_ * 2.0f, 1.0f);
+        float mul = std::exp2(oct);
+        if (st > 0.0f)
+        {
+            mul *= 1.0f - 0.45f * st * std::min(1.0f, (inEnv_ + outEnv_) * 1.5f);   // sag under load
+            if (stallBlocks_ > 0) { --stallBlocks_; mul *= 0.04f; }
+            else if (brng_.uni() < st * st * st * 0.01f) stallBlocks_ = 1 + (int)(brng_.uni() * 0.12f / blk);
+        }
+        bendMul_ = std::clamp(mul, 0.002f, 8.0f);
+        rotP_ = rt * rt * 0.004f;
+        if (ad > 0.0f)
+        {   // the contact is made for a while, then lost; more ADDR = longer contact, more lines
+            if (--addrTimer_ <= 0)
+            {
+                const bool make = brng_.uni() < 0.15f + 0.8f * ad;
+                addrMask_ = 0;
+                if (make)
+                {
+                    const int lines = 1 + (int)(ad * 3.99f);
+                    for (int k = 0; k < lines; ++k) addrMask_ |= 1 << (9 + (int)(brng_.uni() * 6.99f));
+                }
+                addrTimer_ = (int)((0.05f + 0.5f * brng_.uni()) / blk) + 1;
+            }
+        }
+        else addrMask_ = 0;
+    }
+
+    float rot(float x)
+    {
+        if (brng_.uni() >= rotP_) return x;
+        static const int lo[3] = { 1, 6, 11 }, span[3] = { 5, 5, 4 };
+        const int pins = std::clamp(s_.bPins, 0, 2);
+        int v = (int)std::lround(std::clamp(x, -1.0f, 1.0f) * 32767.0f);
+        v ^= 1 << (lo[pins] + (int)(brng_.uni() * ((float)span[pins] - 0.01f)));
+        v = std::clamp(v, -32768, 32767);
+        return (float)v * (1.0f / 32767.0f);
+    }
+
+    void starve(float& yL, float& yR)
+    {
+        const float st = std::clamp(s_.bStarve / 127.0f, 0.0f, 1.0f);
+        const float steps = std::exp2(15.0f - 11.0f * st);                  // 16 bits down to 5
+        yL = std::round(yL * steps) / steps;
+        yR = std::round(yR * steps) / steps;
+        const float a = std::fabs(yL) + std::fabs(yR);
+        starveEnv_ += (a > starveEnv_ ? 0.3f : 0.002f) * (a - starveEnv_);
+        const float thr = 0.03f * st * st;
+        if (starveOpen_ && starveEnv_ < thr * (0.6f + 0.8f * brng_.uni())) starveOpen_ = false;
+        else if (!starveOpen_ && starveEnv_ > thr * 1.3f) starveOpen_ = true;
+        if (!starveOpen_) { yL = 0.0f; yR = 0.0f; }
+    }
+
+    Rng brng_{ 0x51ED2701u };
+    float bendMul_ = 1.0f, fingerV_ = 0.0f, fingerT_ = 0.0f, inEnv_ = 0.0f, outEnv_ = 0.0f, rotP_ = 0.0f, starveEnv_ = 0.0f;
+    int bendCtl_ = 0, fingerTimer_ = 0, stallBlocks_ = 0, addrMask_ = 0, addrTimer_ = 0;
+    bool starveOpen_ = true;
+
     Rng rng_;
 
     // looper

@@ -1,4 +1,4 @@
-// DSP tests for common/mood_engine.h (no plugin framework). Build: see build.sh.
+// DSP tests for src/mood_engine.h (no plugin framework). Build: tools/run_tests.py (or tools/check_linux.sh).
 #include "mood_engine.h"
 #include "mood_params.h"
 
@@ -232,6 +232,49 @@ static void testCpu()
     CHECK(load < 6.0, "too slow: %.2f %%", load);   // the MPC is ~10-40x slower than a laptop
 }
 
+// BENT page (0.2.0): with Bend down every bend knob is ignored (bit-identical to stock); with it up, all of them at
+// once stay finite and bounded in every mode, and each one changes the sound.
+static void testBend()
+{
+    Settings s; s.wetOn = true; s.loopOn = false; s.wetMode = kDelay; s.mix = 64; s.time = 70; s.modW = 80; s.clock = 100;
+    Settings b = s; b.bXtal = 90; b.bFinger = 100; b.bRot = 127; b.bAddr = 127; b.bStarve = 127; b.bCross = 127; b.bPins = 2;
+    Run r0(s), r1(b);
+    r0.feed(48000, [](int t) { return sine(t, 220.0f); }, s);
+    r1.feed(48000, [](int t) { return sine(t, 220.0f); }, b);
+    bool same = true;
+    for (size_t i = 0; i < r0.L.size(); ++i) if (r0.L[i] != r1.L[i] || r0.R[i] != r1.R[i]) { same = false; break; }
+    CHECK(same, "bend knobs change the sound while Bend is down");
+    for (int wm = 0; wm < 3; ++wm)
+        for (int lm = 0; lm < 3; ++lm)
+            for (int pins = 0; pins < 3; ++pins)
+            {
+                Settings x = b; x.bend = true; x.wetMode = wm; x.loopMode = lm; x.bPins = pins; x.clock = (float)(pins * 60);
+                Run r(x);
+                r.feed(100000, [](int t) { return sine(t, 110.0f, 0.8f); }, x);
+                x.loopOn = true; x.overdub = pins == 1;
+                r.feed(48000, [](int t) { return sine(t, 330.0f, 0.8f); }, x);
+                CHECK(r.finite() && r.peak() < 4.0f, "bent wm %d lm %d pins %d: finite %d peak %.2f", wm, lm, pins, r.finite(), r.peak());
+            }
+    float Settings::*const knobs[6] = { &Settings::bXtal, &Settings::bFinger, &Settings::bRot, &Settings::bAddr, &Settings::bStarve, &Settings::bCross };
+    const char* names[6] = { "xtal", "finger", "rot", "addr", "starve", "cross" };
+    Settings base = s; base.loopOn = false; base.bend = true;
+    Run ref(base);
+    ref.feed(100000, [](int t) { return sine(t, 220.0f); }, base);
+    base.loopOn = true;
+    ref.feed(48000, [](int t) { return sine(t, 220.0f); }, base);
+    for (int k = 0; k < 6; ++k)
+    {
+        Settings x = s; x.loopOn = false; x.bend = true; x.*knobs[k] = 127;
+        Run r(x);
+        r.feed(100000, [](int t) { return sine(t, 220.0f); }, x);
+        x.loopOn = true;
+        r.feed(48000, [](int t) { return sine(t, 220.0f); }, x);
+        double d = 0;
+        for (size_t i = 0; i < r.L.size(); ++i) d += std::fabs(r.L[i] - ref.L[i]);
+        CHECK(d / r.L.size() > 1e-4 && r.finite(), "%s does nothing (mean diff %.6f)", names[k], d / r.L.size());
+    }
+}
+
 int main()
 {
     testTables();
@@ -242,6 +285,7 @@ int main()
     testAllModesSafe();
     testTrails();
     testRamper();
+    testBend();
     testCpu();
     if (fails) { std::printf("dsp_test: %d FAILED\n", fails); return 1; }
     std::printf("dsp_test: all passed\n");

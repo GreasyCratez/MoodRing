@@ -14,7 +14,7 @@ screen laid out like the pedal and every control on the pedal's own MIDI CC valu
 
 ![PEDAL](docs/screenshots/moodring.png)
 
-Tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)).
+0.1.2 was tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)). 0.2.0 has been tested on a computer only so far.
 
 ## Install
 
@@ -61,22 +61,57 @@ release are the catalog's packages. The Plugin Manager uses them, and each one a
 | HIDDEN | Same screen; the knobs now drive the hidden panel (each option sits where it lives on the pedal) | Bank 1: Width, Tone, Sync, Freeze. Bank 2: Ramp Wave, Balance, Spread Solo, Ramp Speed. Bank 3: Fade, Direct Loop, Loop Size, Overdub |
 | DIPS | The two red dip banks, as on the pedal's top edge (photo order: CUSTOMIZE left, CONTROL right) | Four banks of four adjacent switches (left to right) |
 | MIDI | Clock divisions, expression, MIDI channel; MIDI clock, ramping run/stop, expression source, tap, save L/R; the CC chart | Clk Div Wet, Clk Div Loop, Expression, MIDI Ch |
+| BENT | Circuit bends on the pedal's board (plugin only, no pedal CC; all inert while Bend is down): Xtal (clock down to 1/16), Finger (clock wanders and follows the input), Bit Rot (bit flips recorded into the loop; Pins picks the bits), Addr Skip (the loop jumps in chunks), Starve (sag, stalls, lost bits), Cross Clk (loud wet sound speeds the clock up) | Q-Links 9-12: Starve, Cross Clk, Pins, Bend. 13-16: Xtal, Finger, Bit Rot, Addr Skip |
 
 Touch: drag a knob, double-tap for the big editor. Toggles: tap a legend (REVERB / DELAY / SLIP ...) or drag the
-lever. Footswitches toggle the channel; their LEDs show on / freeze (wet) and listening blink / play / overdub (loop).
+lever. Footswitches toggle the channel; their LEDs show on / freeze (wet) and listening (faint) / play / overdub (loop).
 
-Preset toggle: SAVE L / SAVE R (MIDI tab) store the current sound; flipping the toggle to L or R recalls it, LIVE goes
-back to what you had. Slots are saved with the project. Footswitch states are not part of a preset.
+Preset toggle (works like the pedal's): SAVE L / SAVE R (MIDI tab) store what you hear. Flipping the toggle to L or R
+plays that sound without moving any control on screen; touch a control and it takes over from the preset, as a knob
+does on the pedal. LIVE goes back to the controls as they are. Slots and held values are saved with the project.
+Footswitch states are not part of a preset.
 
 ## Driving the real pedal
 
 Parameter values are the pedal's CC values (Time 70 = CC14 value 70, Wet Mode Delay = CC21 value 2, ...). The MPC
 gives effect plugins no MIDI and drops plugin MIDI output, so on the MPC the plugin cannot talk to the pedal itself.
 See [docs/CC-MAP.md](docs/CC-MAP.md) for the full map and how to set up a MIDI track that controls the MOOD MKII with the
-same layout. In hosts that pass plugin MIDI, the plugin sends and receives these CCs on MIDI Ch (default 2).
+same layout. (MIDI Ch is kept for that map and for saved projects; the plugin itself sends no MIDI.)
 
 ## Build
 
-`./build.sh` in WSL: DSP tests (ASan/UBSan), skin + previews (`docs/skin-preview`), native + arm32 + arm64 builds,
-skin validation, Akai's host simulator, an end-to-end test of the real library, and the zip in `dist/`. `./release.sh GreasyCratez/MoodRing` then makes the open-mpc catalog zips in `release/`.
-`./build.sh test` runs the DSP tests only. Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+The project lives in the Akai MPC Plugin SDK's `plugins/` folder
+([inmusic-software/mpc-plugin-builder-sdk](https://github.com/inmusic-software/mpc-plugin-builder-sdk)): clone the SDK,
+then clone this repo into `plugins/MoodRing` (or set `MPC_SDK` to the SDK's path). With a Python that has Pillow:
+
+```
+python tools/build_all.py        # DSP tests, skin + previews, native + arm32 + arm64, validation, host_sim, dist/ zip
+python tools/build_all.py test   # DSP tests only
+```
+
+On Linux or WSL, `tools/check_linux.sh` then adds the DSP tests under ASan/UBSan, the arm32 libc-import check and an
+end-to-end test of the real library. Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Changes
+
+* **0.2.0** BENT page: six circuit bends plus Pins and a Bend toggle, appended after the existing parameters (projects
+  from 0.1.x load unchanged, with Bend down), and three Bent programs. The bent clock is held to 100 Hz-70 kHz so the
+  bends cost no more CPU than the stock pedal. Includes the 0.1.3 fix.
+* **0.1.3** (built, never published) Fixes MPCs crashing now and then: MoodRing no longer runs a background thread
+  that told the MPC about LED blinks, preset recalls and button presses. It never calls the host now; the skin draws
+  the LEDs and the preset toggle works like the pedal's (see the top of `src/MoodRing.cpp`).
+* **0.1.2** First release.
+
+## Release
+
+`python tools/release.py` makes the OpenMPC catalog zips, checksums and pull-request text in `release/`.
+The steps are in [docs/RELEASING.md](docs/RELEASING.md); the catalog entry is [catalog/moodring.json](catalog/moodring.json).
+
+## Licence and credits
+
+MIT ([LICENSE](LICENSE)). All DSP is original. Skin font: Barlow Semi Condensed (SIL Open Font License,
+[tools/fonts/OFL.txt](tools/fonts/OFL.txt)). BENT page notes: Sedgwick Ave (SIL Open Font License,
+[tools/fonts/OFL-SedgwickAve.txt](tools/fonts/OFL-SedgwickAve.txt)). Built with Akai's MPC Plugin SDK.
+
+MOOD and Chase Bliss are trademarks of their owner. MoodRing is an unofficial tribute: not affiliated with or endorsed
+by Chase Bliss, Akai Professional or inMusic.

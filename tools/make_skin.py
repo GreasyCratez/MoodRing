@@ -26,15 +26,17 @@ import sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", ".deps", "mpc-plugin-builder-sdk", "tools"))
+sys.path.insert(0, os.path.join(os.environ.get("MPC_SDK") or os.path.join(HERE, "..", "..", ".."), "tools"))
 from gen_ui import (Obj, obj, dump_json, entry, component_definition, action, knob_filmstrip_data,  # noqa: E402
                     button_data, knob_overlay_data, menu_overlay_data, overlay_component)
+import bent_board  # noqa: E402  the BENT page (0.2.0), shared look across the GreasyCratez family
+import bent_spec   # noqa: E402
 
 FONT_SEMI = os.path.join(HERE, "fonts", "BarlowSemiCondensed-SemiBold.ttf")
 FONT_MED = os.path.join(HERE, "fonts", "BarlowSemiCondensed-Medium.ttf")
 
 # ------------------------------------------------------------------------------------------------------------------
-# Parameters: a mirror of common/mood_params.h (checked against build/params.json)
+# Parameters: a mirror of src/mood_params.h (checked against build/params.json)
 # ------------------------------------------------------------------------------------------------------------------
 PARAMS = ["Time", "Modify Wet", "Wet Mode", "Wet On", "Mix", "Clock", "Routing", "Preset",
           "Length", "Modify Loop", "Loop Mode", "Loop On",
@@ -43,20 +45,22 @@ PARAMS = ["Time", "Modify Wet", "Wet Mode", "Wet On", "Mix", "Clock", "Routing",
           "Ramp Time", "Ramp Mod W", "Ramp Clock", "Ramp Mod L", "Ramp Length", "Bounce", "Sweep", "Polarity",
           "Classic", "Miso", "Spread", "Dry Kill", "Trails", "Latch", "No Dub", "Smooth",
           "MIDI Clock", "Ramping", "Clk Div Wet", "Clk Div Loop", "Tap", "Expression", "Exp Active", "MIDI Ch",
-          "Save Left", "Save Right", "Wet LED", "Loop LED"]
+          "Save Left", "Save Right", "Wet LED", "Loop LED",
+          "Xtal", "Finger", "Bit Rot", "Addr Skip", "Starve", "Cross Clk", "Pins", "Bend"]
 P = {n: i for i, n in enumerate(PARAMS)}
 CC = [14, 17, 21, 103, 15, 18, 22, -1, 16, 19, 23, 102, 24, 27, 31, 105, 25, 28, 32, 20, 26, 29, 33, 106,
-      61, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75, 76, 77, 78, 51, 52, 53, 54, 93, 100, -1, -1, -1, -1, -1, -1]
+      61, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73, 74, 75, 76, 77, 78, 51, 52, 53, 54, 93, 100, -1, -1, -1, -1, -1, -1,
+      -1, -1, -1, -1, -1, -1, -1, -1]
 CHOICES = {"Wet Mode": ["Reverb", "Delay", "Slip"], "Routing": ["In", "Loop+In", "Loop"], "Preset": ["Left", "Live", "Right"],
            "Loop Mode": ["Env", "Tape", "Stretch"], "Sync": ["Loop>Wet", "Off", "Wet>Loop"],
            "Spread Solo": ["Wet", "Both", "Loop"], "Loop Size": ["Half", "Full"], "Sweep": ["Bottom", "Top"],
            "Polarity": ["Fwd", "Rev"], "MIDI Clock": ["Ignore", "Follow"], "Ramping": ["Stop", "Run"],
            "Clk Div Wet": ["1/32", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/2", "1/1"],
            "Clk Div Loop": ["1/32", "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/2", "1/1"],
-           "Wet LED": ["Off", "On", "Freeze"], "Loop LED": ["Off", "Listen", "Play", "Dub"]}
+           "Wet LED": ["Off", "On", "Freeze"], "Loop LED": ["Off", "Listen", "Play", "Dub"], "Pins": ["LSB", "MID", "MSB"]}
 BOOLS = ["Wet On", "Loop On", "Freeze", "Overdub", "Ramp Time", "Ramp Mod W", "Ramp Clock", "Ramp Mod L", "Ramp Length",
          "Bounce", "Classic", "Miso", "Spread", "Dry Kill", "Trails", "Latch", "No Dub", "Smooth", "Tap", "Exp Active",
-         "Save Left", "Save Right"]
+         "Save Left", "Save Right", "Bend"]
 
 
 def H(name):
@@ -794,9 +798,13 @@ def face_widgets():
                        w=56, h=24,
                        img="lg_preset_%d" % k, text=t, rotated=False, fg=LETTER, hi=PRINT, size=14))
     # footswitches + LEDs
-    for col, p, led, strip in ((0, "Wet On", "Wet LED", "led_wet.png"), (2, "Loop On", "Loop LED", "led_loop.png")):
+    # LEDs follow the footswitch parameters directly (0.1.3: the plugin no longer drives LED parameters); the
+    # freeze / overdub colour is a second image shown only while both its switches are on.
+    for col, p, hold, strip, over in ((0, "Wet On", "Freeze", "led_wet.png", "led_freeze.png"),
+                                      (2, "Loop On", "Overdub", "led_loop.png", "led_dub.png")):
         cx = cx_of(FACE_X, col)
-        wg.append(dict(kind="led", param=led, cx=cx, cy=LED_Y, size=34, strip=strip, frames=3 if col == 0 else 4))
+        wg.append(dict(kind="led", param=p, cx=cx, cy=LED_Y, size=34, strip=strip, frames=2))
+        wg.append(dict(kind="ledover", param=hold, also=p, cx=cx, cy=LED_Y, size=34, img=over))
         wg.append(dict(kind="stomp", param=p, cx=cx, cy=FS_Y, size=FS))
     # hidden toggles
     hid_tog = (("Sync", ("LOOP>WET", "OFF", "WET>LOOP")), ("Spread Solo", ("WET", "BOTH", "LOOP")), ("Loop Size", ("HALF", "FULL")))
@@ -932,6 +940,11 @@ def build_tui(widgets_by_tab, bgs, cell_defs):
                 strip = obj(("version", 2), ("imageType", "FilmStrip"), ("colour", "0"), ("image", wd["strip"]),
                             ("numFrames", wd["frames"]), ("handleName", "Data"))
                 ch.append(entry(p, "Image", strip, "%d %d %d %d" % (wd["cx"] - s // 2, wd["cy"] - s // 2, s, s), "No", "Hide", "Always", remap=remap))
+            elif k == "ledover":
+                s = wd["size"]
+                img = obj(("version", 2), ("imageType", "Regular"), ("colour", "0"), ("image", wd["img"]))
+                ch.append(entry(p + " led", "Image", img, "%d %d %d %d" % (wd["cx"] - s // 2, wd["cy"] - s // 2, s, s), "No", "Show", "Always",
+                                invalidating=["IndexedEnabling/1/2/%s" % H(p), "IndexedEnabling/1/2/%s" % H(wd["also"])]))
             elif k == "dip":
                 ch.append(entry(p, "Button", button_data("dip_on.png", "dip_off.png", 1, 1),
                                 "%d %d %d %d" % (wd["x"], wd["y"], wd["w"], wd["h"]), "No", "Hide", "Always", remap=remap))
@@ -946,6 +959,11 @@ def build_tui(widgets_by_tab, bgs, cell_defs):
         tabs.append(obj(("version", 1), ("tabName", name), ("fnKeyIndex", fk), ("fnKeySubIndex", 0),
                         ("componentDefinition", component_definition([], children_for(widgets), "ff1c0f20", bg_image=bg)),
                         ("qlinkBoundsData", rects)))
+    bdefs, bchildren, brects = bent_board.tui_page(bent_spec.SPEC, H)
+    defs.extend(bdefs.items())
+    tabs.append(obj(("version", 1), ("tabName", "BENT"), ("fnKeyIndex", 4), ("fnKeySubIndex", 0),
+                    ("componentDefinition", component_definition([], bchildren, "ff1c0f20", bg_image="bg_bent.png")),
+                    ("qlinkBoundsData", brects)))
     replacements = []
     for n, ch in CHOICES.items():
         replacements.append(obj(("key", H(n)), ("value", list(ch))))
@@ -1007,7 +1025,9 @@ def build_qlinks():
                obj(("Tab", 2), ("SubTab", 1), ("Bank Direction", "Column"), ("Q-Links", qmap_cols(hidden))),
                obj(("Tab", 3), ("SubTab", 1), ("Bank Direction", "RowTopDown"), ("Q-Links", qmap_rows(dips))),
                obj(("Tab", 4), ("SubTab", 1), ("Bank Direction", "RowTopDown"),
-                   ("Q-Links", qmap_rows([["Clk Div Wet", "Clk Div Loop", "Expression", "MIDI Ch"]])))]
+                   ("Q-Links", qmap_rows([["Clk Div Wet", "Clk Div Loop", "Expression", "MIDI Ch"]]))),
+               obj(("Tab", 5), ("SubTab", 1), ("Bank Direction", "RowTopDown"),
+                   ("Q-Links", qmap_rows(bent_board.qlink_rows(bent_spec.SPEC))))]
     prog = qmap_rows([["Time", "Modify Wet", "Mix", "Clock"], ["Length", "Modify Loop", "Tone", "Width"],
                       ["Balance", "Fade", "Direct Loop", "Ramp Speed"], ["Ramp Wave", "Expression", "Wet On", "Loop On"]])
     return obj(("version", 4), ("info", obj(("version", 1), ("type", "CompleteDescription"))),
@@ -1022,7 +1042,7 @@ DEMO = {"Time": 70, "Modify Wet": 80, "Wet Mode": 0, "Wet On": 1, "Mix": 64, "Cl
         "Length": 127, "Modify Loop": 91, "Loop Mode": 1, "Loop On": 1, "Width": 127, "Tone": 20, "Sync": 1, "Freeze": 0,
         "Ramp Wave": 0, "Balance": 64, "Spread Solo": 1, "Ramp Speed": 64, "Fade": 127, "Direct Loop": 0, "Loop Size": 1,
         "Overdub": 0, "Ramp Clock": 1, "Bounce": 1, "Spread": 1, "Trails": 1, "MIDI Clock": 0, "Ramping": 1,
-        "Clk Div Wet": 5, "Clk Div Loop": 5, "Expression": 0, "Exp Active": 0, "MIDI Ch": 2, "Wet LED": 1, "Loop LED": 2}
+        "Clk Div Wet": 5, "Clk Div Loop": 5, "Expression": 0, "Exp Active": 0, "MIDI Ch": 2}
 KNOB_RANGE = {"MIDI Ch": (1, 16), "Clk Div Wet": (0, 7), "Clk Div Loop": (0, 7)}
 DEMO_TEXT = {"Time": "70", "Modify Wet": "80", "Mix": "64", "Clock": "12k", "Length": "127", "Modify Loop": "1x Fwd",
              "Width": "127", "Tone": "20", "Ramp Wave": "Triangle", "Balance": "Even", "Fade": "Infinite", "Direct Loop": "None",
@@ -1075,6 +1095,10 @@ def render_preview(bg, widgets, assets, qrect=None):
         elif k == "led":
             s = wd["size"]
             im.alpha_composite(frame(assets[wd["strip"]], int(DEMO.get(p, 0)), wd["frames"]), (wd["cx"] - s // 2, wd["cy"] - s // 2))
+        elif k == "ledover":
+            s = wd["size"]
+            if DEMO.get(p, 0) and DEMO.get(wd["also"], 0):
+                im.alpha_composite(assets[wd["img"]], (wd["cx"] - s // 2, wd["cy"] - s // 2))
         elif k == "dip":
             im.alpha_composite(assets["dip_on.png" if DEMO.get(p, 0) else "dip_off.png"], (wd["x"], wd["y"]))
     if qrect:
@@ -1115,7 +1139,10 @@ def main():
     ap.add_argument("params")
     ap.add_argument("out")
     ap.add_argument("--preview")
+    ap.add_argument("--marker-font", default="sedgwick", help="sedgwick (ships) or a path to a font for mock-ups only")
     a = ap.parse_args()
+    if a.marker_font != "sedgwick":
+        bent_board.set_marker_font("slopdogz", a.marker_font)
     check_params(a.params)
     if os.path.isdir(a.out):
         shutil.rmtree(a.out)
@@ -1136,8 +1163,10 @@ def main():
     save("tog3_small.png", toggle_strip(52, [-1, 0, 1]))
     save("stomp_off.png", stomp(FS))
     save("stomp_on.png", stomp(FS, pressed=True))
-    save("led_wet.png", led_strip(34, [None, RED_LED, (255, 210, 240)]))
-    save("led_loop.png", led_strip(34, [None, (255, 150, 140), RED_LED, (255, 160, 40)]))
+    save("led_wet.png", led_strip(34, [None, RED_LED]))
+    save("led_freeze.png", led_strip(34, [(255, 210, 240)]))
+    save("led_loop.png", led_strip(34, [(120, 70, 96), RED_LED]))      # off = always listening: a faint glow
+    save("led_dub.png", led_strip(34, [(255, 160, 40)]))
     for wd in face_widgets():
         if wd["kind"] == "legend":
             for on in (0, 1):
@@ -1147,11 +1176,14 @@ def main():
     save("btn_freeze_off.png", round_button(86, "FREEZE", False, (176, 214, 255)))
     save("btn_dub_on.png", round_button(86, "OVERDUB", True, (255, 160, 60)))
     save("btn_dub_off.png", round_button(86, "OVERDUB", False, (255, 160, 60)))
-    save("btn_tap_on.png", round_button(110, "TAP", True, (255, 120, 110), ring=PRINT))
-    save("btn_tap_off.png", round_button(110, "TAP", False, (255, 120, 110), ring=PRINT, off_fill=PRINT, off_text=(255, 236, 246)))
+    # TAP and SAVE act on every touch (the parameter just flips), so both images are the same
+    tap_img = round_button(110, "TAP", False, (255, 120, 110), ring=PRINT, off_fill=PRINT, off_text=(255, 236, 246))
+    save("btn_tap_on.png", tap_img)
+    save("btn_tap_off.png", tap_img)
     for wd in midi_widgets():
         if wd["kind"] == "pill":
-            save(wd["img"] + "_on.png", pill_button(wd["text"], True, wd["w"], wd["h"], PRINT))
+            momentary = wd["param"] in ("Save Left", "Save Right")
+            save(wd["img"] + "_on.png", pill_button(wd["text"], not momentary, wd["w"], wd["h"], PRINT))
             save(wd["img"] + "_off.png", pill_button(wd["text"], False, wd["w"], wd["h"], PRINT))
     save("dip_on.png", dip_switch(True, DIP_W, DIP_H))
     save("dip_off.png", dip_switch(False, DIP_W, DIP_H))
@@ -1170,6 +1202,12 @@ def main():
                 bg.alpha_composite(pill, (wd["cx"] - 48, wd["cy"] - wd["size"] // 2 + wd["size"] + wd["pill"]))
     for n, im in (("bg_pedal.png", bg_pedal), ("bg_hidden.png", bg_hidden), ("bg_dips.png", bg_dips), ("bg_midi.png", bg_midi)):
         im.convert("RGB").save(os.path.join(a.out, n), optimize=True)
+
+    # BENT page: the circuit-bent board (tools/bent_board.py + tools/bent_spec.py)
+    bg_bent = bent_board.render_page(bent_spec.SPEC)
+    bg_bent.save(os.path.join(a.out, "bg_bent.png"), optimize=True)
+    for n, im in bent_board.make_assets(bent_spec.SPEC).items():
+        save(n, im)
 
     cell_defs = {}
     for wd in face_widgets() + midi_widgets():
@@ -1197,6 +1235,8 @@ def main():
                                  ("DIPS", bg_dips, dips_widgets(), dip_qrect(0)),
                                  ("MIDI", bg_midi, midi_widgets(), midi_qrect())):
             render_preview(bg, wg, assets, qr).convert("RGB").save(os.path.join(a.preview, "MoodRing - %s.png" % name))
+        bent_board.page_with_widgets(bg_bent, bent_spec.SPEC, assets, bent_spec.DEMO).convert("RGB").save(
+            os.path.join(a.preview, "MoodRing - BENT.png"))
     total = sum(os.path.getsize(os.path.join(a.out, n)) for n in os.listdir(a.out))
     print("make_skin: %d files, %.1f KB" % (len(os.listdir(a.out)), total / 1024))
 
