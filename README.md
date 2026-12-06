@@ -107,6 +107,13 @@ end-to-end test of the real library. Design notes: [docs/DESIGN.md](docs/DESIGN.
 `python tools/release.py` makes the OpenMPC catalog zips, checksums and pull-request text in `release/`.
 The steps are in [docs/RELEASING.md](docs/RELEASING.md); the catalog entry is [catalog/moodring.json](catalog/moodring.json).
 
+## Contact
+
+Found a bug? Open an issue here with the plugin version, your MPC model and MPC OS version.
+Anything else: [support@greasy.wtf](mailto:support@greasy.wtf). Announcements:
+[X @GreasyCratez](https://x.com/GreasyCratez) and [Instagram @greasy.wtf](https://instagram.com/greasy.wtf).
+All GreasyCratez plugins: [greasy.wtf/?Cratez](https://greasy.wtf/?Cratez).
+
 ## Licence and credits
 
 MIT ([LICENSE](LICENSE)). All DSP is original. Skin font: Barlow Semi Condensed (SIL Open Font License,
