@@ -14,7 +14,7 @@ screen laid out like the pedal and every control on the pedal's own MIDI CC valu
 
 ![PEDAL](docs/screenshots/moodring.png)
 
-0.1.2 was tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)). 0.2.0 has been tested on a computer only so far.
+0.1.2 and 0.2.1 were tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)).
 
 ## Install
 

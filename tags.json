@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "moodring",
+  "kind": "effect",
+  "style": "multi-fx",
+  "family": "Loop",
+  "tags": ["looper", "reverb", "delay", "lo-fi", "pedal-style"],
+  "clap": ["audio-effect", "multi-effects", "reverb", "delay", "stereo"],
+  "vst3": "Fx|Reverb|Delay"
+}
