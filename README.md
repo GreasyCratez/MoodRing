@@ -94,7 +94,7 @@ end-to-end test of the real library. Design notes: [docs/DESIGN.md](docs/DESIGN.
 
 ## Changes
 
-* **0.2.1** (2026-12-06): level-matched against bypass (trims only: Mix 48 in Lo-Fi Echo, Clock Bounce, Classic MKI, Bent: Crystal Finger; the hardware mix law keeps dry and wet both at full near noon); not installed.
+* **0.2.1** (2026-12-06): Level-matched: switching it on no longer jumps in volume against the dry signal (Mix 48 in Lo-Fi Echo, Clock Bounce, Classic MKI, Bent: Crystal Finger; the hardware mix law keeps dry and wet both at full near noon).
 * **0.2.0** BENT page: six circuit bends plus Pins and a Bend toggle, appended after the existing parameters (projects
   from 0.1.x load unchanged, with Bend down), and three Bent programs. The bent clock is held to 100 Hz-70 kHz so the
   bends cost no more CPU than the stock pedal. Includes the 0.1.3 fix.
