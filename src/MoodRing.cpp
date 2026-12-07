@@ -465,7 +465,7 @@ private:
         prog("Init", {});
         prog("Haze Reverb", { { kWetOn, 1 }, { kTime, 96 }, { kModW, 120 }, { kMix, 70 }, { kTone, 30 } });
         prog("Multi-Tap Cluster", { { kWetOn, 1 }, { kTime, 60 }, { kModW, 0 }, { kMix, 60 } });
-        prog("Lo-Fi Echo", { { kWetOn, 1 }, { kWetMode, 1 }, { kTime, 70 }, { kModW, 85 }, { kClock, 40 }, { kMix, 64 } });
+        prog("Lo-Fi Echo", { { kWetOn, 1 }, { kWetMode, 1 }, { kTime, 70 }, { kModW, 85 }, { kClock, 40 }, { kMix, 48 } });
         prog("Ping Pong", { { kWetOn, 1 }, { kWetMode, 1 }, { kTime, 92 }, { kModW, 70 }, { kDipSpread, 1 }, { kMix, 60 } });
         prog("Slip Octaves", { { kWetOn, 1 }, { kWetMode, 2 }, { kTime, 40 }, { kModW, 127 }, { kMix, 64 } });
         prog("Reverse Slip", { { kWetOn, 1 }, { kWetMode, 2 }, { kTime, 90 }, { kModW, 50 }, { kMix, 70 } });
@@ -473,11 +473,11 @@ private:
         prog("Reverse Tape", { { kLoopMode, 1 }, { kModL, 30 }, { kMix, 70 }, { kDipSpread, 1 } });
         prog("Stretch Epic", { { kLoopMode, 2 }, { kModL, 100 }, { kLength, 60 }, { kWetMode, 0 }, { kTime, 90 }, { kModW, 110 }, { kMix, 80 } });
         prog("Env Stutter", { { kLoopMode, 0 }, { kLength, 40 }, { kModL, 80 }, { kMix, 70 } });
-        prog("Clock Bounce", { { kWetOn, 1 }, { kTime, 85 }, { kModW, 100 }, { kDipClock, 1 }, { kDipBounce, 1 }, { kDipSweep, 1 }, { kClock, 60 }, { kRampSpeed, 40 }, { kRampWave, 67 } });
-        prog("Classic MKI", { { kWetOn, 1 }, { kDipClassic, 1 }, { kClock, 50 }, { kTime, 80 }, { kModW, 90 }, { kLoopSize, 0 } });
+        prog("Clock Bounce", { { kWetOn, 1 }, { kTime, 85 }, { kModW, 100 }, { kDipClock, 1 }, { kDipBounce, 1 }, { kDipSweep, 1 }, { kClock, 60 }, { kRampSpeed, 40 }, { kRampWave, 67 }, { kMix, 48 } });
+        prog("Classic MKI", { { kWetOn, 1 }, { kDipClassic, 1 }, { kClock, 50 }, { kTime, 80 }, { kModW, 90 }, { kLoopSize, 0 }, { kMix, 48 } });
         prog("Bent: Dying Battery", { { kWetOn, 1 }, { kTime, 80 }, { kModW, 90 }, { kMix, 64 }, { kBend, 1 }, { kBStarve, 96 }, { kBFinger, 30 } });
         prog("Bent: Rotten RAM", { { kLoopMode, 1 }, { kModL, 72 }, { kMix, 70 }, { kBend, 1 }, { kBRot, 90 }, { kBAddr, 60 }, { kBPins, 1 } });
-        prog("Bent: Crystal Finger", { { kWetOn, 1 }, { kWetMode, 1 }, { kTime, 70 }, { kModW, 85 }, { kMix, 64 }, { kBend, 1 }, { kBXtal, 40 }, { kBFinger, 80 }, { kBCross, 50 } });
+        prog("Bent: Crystal Finger", { { kWetOn, 1 }, { kWetMode, 1 }, { kTime, 70 }, { kModW, 85 }, { kMix, 48 }, { kBend, 1 }, { kBXtal, 40 }, { kBFinger, 80 }, { kBCross, 50 } });
     }
 
     mood::Engine engine_;
