@@ -78,6 +78,21 @@ gives effect plugins no MIDI and drops plugin MIDI output, so on the MPC the plu
 See [docs/CC-MAP.md](docs/CC-MAP.md) for the full map and how to set up a MIDI track that controls the MOOD MKII with the
 same layout. (MIDI Ch is kept for that map and for saved projects; the plugin itself sends no MIDI.)
 
+## MPC Sample (Knob FX)
+
+On the MPC Sample (firmware 1.4.0 or later) MoodRing runs as a Knob FX with six controls: three knobs, and the same
+three with SHIFT held. The Sample has no plugin screen, so everything else stays at the Init program's values. The
+Q-Links and screen on the other MPCs are unchanged.
+
+| Knob | Normal | SHIFT |
+|---|---|---|
+| 1 | Time | Wet (on / off) |
+| 2 | Modify (wet) | Mode (Reverb / Delay / Slip) |
+| 3 | Mix | Loop (on / off) |
+
+Init loads with both channels off (the dry signal passes untouched), as on the other MPCs. Hold SHIFT and turn knob 1
+past halfway to switch the wet channel on; SHIFT + knob 3 does the same for the micro-looper.
+
 ## Build
 
 The project lives in the Akai MPC Plugin SDK's `plugins/` folder
@@ -94,6 +109,7 @@ end-to-end test of the real library. Design notes: [docs/DESIGN.md](docs/DESIGN.
 
 ## Changes
 
+* **0.3.0** (2026-12-08): MPC Sample support: a Knob FX mapping (Time, Modify, Mix; SHIFT: Wet, Mode, Loop). Nothing changes on the other MPCs.
 * **0.2.1** (2026-12-06): Level-matched: switching it on no longer jumps in volume against the dry signal (Mix 48 in Lo-Fi Echo, Clock Bounce, Classic MKI, Bent: Crystal Finger; the hardware mix law keeps dry and wet both at full near noon).
 * **0.2.0** BENT page: six circuit bends plus Pins and a Bend toggle, appended after the existing parameters (projects
   from 0.1.x load unchanged, with Bend down), and three Bent programs. The bent clock is held to 100 Hz-70 kHz so the

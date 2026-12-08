@@ -1,13 +1,42 @@
 {
   "name": "MoodRing",
   "manufacturer": "GreasyCratez",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "format": "vst2",
   "kind": "effect",
   "uid": "MdRg",
   "numInputs": 2,
   "numOutputs": 2,
   "category": "Effect",
+  "shortName": "MOODRING",
+  "knobs": [
+    {
+      "parameter": 0,
+      "label": "Time"
+    },
+    {
+      "parameter": 1,
+      "label": "Modify"
+    },
+    {
+      "parameter": 4,
+      "label": "Mix"
+    }
+  ],
+  "shiftKnobs": [
+    {
+      "parameter": 3,
+      "label": "Wet"
+    },
+    {
+      "parameter": 2,
+      "label": "Mode"
+    },
+    {
+      "parameter": 11,
+      "label": "Loop"
+    }
+  ],
   "file32": "VST/moodring-arm32.so",
   "file64": "VST/moodring-arm64.so",
   "description": "Wet channel (reverb, delay, slip) and always-listening micro-looper (env, tape, stretch) sharing one stepped sample-rate clock, modelled on the Chase Bliss MOOD MKII. Every control sits on the pedal's own MIDI CC values.",
