@@ -65,6 +65,10 @@ MASKS = {
                    panel=(26, 4, 14), line=(236, 200, 216), dim=(230, 186, 206), edge=(28, 2, 12), bevel=(128, 40, 80)),
     "red":    dict(sub=(44, 8, 8), pour=(118, 22, 22), hi=(140, 30, 30), hi2=(174, 52, 48), hatch=(168, 46, 42),
                    panel=(26, 6, 6), line=(236, 206, 200), dim=(232, 192, 186), edge=(30, 4, 4), bevel=(150, 44, 40)),
+    "blue":   dict(sub=(8, 30, 70), pour=(18, 74, 156), hi=(26, 90, 180), hi2=(50, 122, 210), hatch=(46, 116, 202),
+                   panel=(6, 16, 38), line=(210, 224, 246), dim=(186, 206, 238), edge=(4, 14, 34), bevel=(48, 104, 184)),
+    "pink":   dict(sub=(52, 8, 30), pour=(150, 30, 84), hi=(172, 40, 100), hi2=(206, 70, 128), hatch=(198, 62, 120),
+                   panel=(30, 5, 17), line=(246, 214, 228), dim=(240, 196, 216), edge=(34, 4, 18), bevel=(184, 58, 112)),
 }
 
 _marker = {"mode": "sedgwick", "path": None}
@@ -233,6 +237,34 @@ def mascot_mask(kind, x, y, s=1.0):
         rrect(150, 30, 238, 40, 3)                                               # barrel
         rrect(232, 26, 246, 44, 3)                                               # muzzle
         ell(96, 18, 10, 6)                                                       # hatch
+    elif kind == "octopus":     # eight arms, eight filters (QuadBank)
+        ell(120, 46, 46, 40)                                                     # mantle
+        ell(120, 82, 40, 18)                                                     # under the eyes
+        ell(102, 58, 8, 9, 0); ell(138, 58, 8, 9, 0)                             # eyes
+        ell(104, 60, 3.5, 4); ell(140, 60, 3.5, 4)                               # pupils
+        for k in range(8):
+            sx = 86 + k * 9.7
+            dx = (k - 3.5) * 22.0
+            curl = 1 if k % 2 else -1
+            path = bezier(T(sx, 86), T(sx + dx * 0.35, 118), T(sx + dx * 0.95, 150), T(sx + dx * 1.1 + curl * 16, 128), 40)
+            for i, (px_, py_) in enumerate(path):
+                r = (7.5 - 5.0 * i / 40.0) * s
+                _ell(d, px_, py_, r, r)
+            for i in (14, 24, 32):
+                px_, py_ = path[i]
+                dots.append((px_, py_ + 1.5 * s, 1.6 * s))
+        extras.append((bezier(T(84, 30), T(96, 8), T(144, 8), T(156, 30), 24), 2.2))   # a gold rim on the mantle
+    elif kind == "cloud":       # a rain cloud with a frown: down bad (DownBad)
+        ell(70, 64, 46, 36); ell(118, 46, 50, 44); ell(166, 66, 42, 32)          # puffs
+        rrect(36, 62, 204, 100, 30)                                              # flat base
+        ell(96, 62, 6, 7, 0); ell(140, 62, 6, 7, 0)                              # eyes
+        for k in range(10):                                                      # the frown
+            a = math.radians(200 + k * 14)
+            ell(118 + math.cos(a) * 20, 98 + math.sin(a) * 12, 3, 3, 0)
+        for k, (rx, ry) in enumerate(((60, 116), (96, 128), (132, 118), (168, 130), (114, 152), (78, 150), (150, 154))):
+            poly([(rx, ry - 12), (rx - 6, ry + 2), (rx + 6, ry + 2)])            # rain drops
+            ell(rx, ry + 3, 6.2, 6.2)
+        extras.append(([T(186, 110), T(176, 132), T(190, 132), T(178, 156)], 2.4))   # a little lightning bolt
     return m, extras, dots
 
 

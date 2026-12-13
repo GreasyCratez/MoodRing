@@ -24,6 +24,7 @@
 // the real MOOD MKII from an MPC MIDI track with the same numbers.
 
 #include "mpc_plugin.h"
+#include "gc_preset_report.h"   // the MPC's knobs follow a preset pick
 #include "mood_engine.h"
 #include "mood_params.h"
 
@@ -363,7 +364,7 @@ private:
         i.name = "MoodRing";
         i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('M', 'd', 'R', 'g');   // == "uid" in plugin.json
-        i.version = 1000;
+        i.version = 3010;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;
@@ -504,4 +505,4 @@ private:
     std::atomic<int> stage_{ kStageIdle };
 };
 
-MPC_PLUGIN_ENTRY(MoodRing)
+GC_PLUGIN_ENTRY(MoodRing)
