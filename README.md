@@ -14,7 +14,7 @@ screen laid out like the pedal and every control on the pedal's own MIDI CC valu
 
 ![PEDAL](docs/screenshots/moodring.png)
 
-0.1.2 and 0.2.1 were tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)).
+0.1.2, 0.2.1 and 0.3.1 were tested on an MPC Key 61, MPC OS 3.10.1.12 ([tested.json](tested.json)). The 0.3.2 files were tested on the MPC Key 61 (MPC OS 3.11.0.12) on 2026-12-20 while still numbered 0.3.1; only the version number changed after that test.
 
 ## Install
 
@@ -109,6 +109,7 @@ end-to-end test of the real library. Design notes: [docs/DESIGN.md](docs/DESIGN.
 
 ## Changes
 
+* **0.3.2** (2026-12-20): BENT page: the Greasy.wtf mark replaces the old crate logo. Sound, parameters, Q-Links unchanged.
 * **0.3.1** (2026-12-12): picking a preset in the MPC's PRESET menu now moves the knobs on the screen to the preset's values. Before, the sound changed but the knobs kept showing the old settings. Sound and parameters unchanged.
 * **0.3.0** (2026-12-08): MPC Sample support: a Knob FX mapping (Time, Modify, Mix; SHIFT: Wet, Mode, Loop). Nothing changes on the other MPCs.
 * **0.2.1** (2026-12-06): Level-matched: switching it on no longer jumps in volume against the dry signal (Mix 48 in Lo-Fi Echo, Clock Bounce, Classic MKI, Bent: Crystal Finger; the hardware mix law keeps dry and wet both at full near noon).
