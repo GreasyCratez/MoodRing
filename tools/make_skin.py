@@ -31,6 +31,12 @@ from gen_ui import (Obj, obj, dump_json, entry, component_definition, action, kn
                     button_data, knob_overlay_data, menu_overlay_data, overlay_component)
 import bent_board  # noqa: E402  the BENT page (0.2.0), shared look across the GreasyCratez family
 import bent_spec   # noqa: E402
+import face3d      # noqa: E402  the PEDAL / HIDDEN page as a 3D scene (tools/stomp3d)
+import stomp3d     # noqa: E402
+import skin        # noqa: E402  (tools/stomp3d/skin.py)
+
+CHASSIS = os.path.join(HERE, "chassis")
+CH = None           # stomp3d.Chassis, loaded in main()
 
 FONT_SEMI = os.path.join(HERE, "fonts", "BarlowSemiCondensed-SemiBold.ttf")
 FONT_MED = os.path.join(HERE, "fonts", "BarlowSemiCondensed-Medium.ttf")
@@ -93,20 +99,9 @@ RED_LED = (255, 70, 60)
 W, HT = 1280, 628
 SS = 4
 
-# Geometry: two enclosures side by side, three 204 px strips each
-FACE_X, HID_X, PANEL_W, STRIP = 10, 658, 612, 204
-K1Y, K2Y = 68, 226            # knob centres
-KNOB = 92
-CLOCK_KNOB = 84
-TOG_Y = 376
-LET_Y0, LET_Y1 = 448, 498     # the M O O D letters
-LED_Y = 524
-FS_Y = 578
-FS = 80
-HID_BTN_Y = 560               # FREEZE / OVERDUB buttons
-RS_Y = 494                    # RAMP SPEED knob
-NAME_DY, PILL_DY = 10, 22     # printed name centre / value pill top, below the knob's bottom edge
-CLOCK_NAME_DY, CLOCK_PILL_DY = 24, 36
+FACE_X, HID_X, STRIP = face3d.FACE[0], face3d.HID[0], face3d.STRIP
+TOG_Y, LED_Y, FS_Y, FS = face3d.TOG_Y, face3d.LED_Y, face3d.FS_Y, face3d.FS
+PILL_DY = 22
 
 
 def cx_of(panel_x, col):
@@ -467,153 +462,8 @@ def enclosure(im, x0, y0, w, h, top, bot, outline, radius=30):
     return m
 
 
-def face_art(x0, w, h):
-    """The big striped circle and the thin M O O D letters across the lower half of the face (RGBA, w x h)."""
-    big = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
-    d = ImageDraw.Draw(big)
-    cx, cy, r = w * 1.0, (TOG_Y + 50 + 300) * 2, 300 * 2
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=rgba(ART))
-    # horizontal stripes in the circle's left part, fading out to the right (the pedal's half-tone look)
-    stripes = Image.new("RGBA", big.size, (0, 0, 0, 0))
-    sd = ImageDraw.Draw(stripes)
-    for k in range(0, int(2 * r), 16):
-        y = cy - r + k
-        sd.line([(cx - r, y), (cx + r, y)], fill=rgba(ART_STRIPE, 255), width=6)
-    fade = linear(big.size[0], big.size[1], (255, 255, 255), (0, 0, 0), 0).convert("L")
-    stripes.putalpha(ImageChops.multiply(stripes.getchannel("A"), fade))
-    cm = circle_mask(big.size[0], r, cx, cy) if big.size[0] == big.size[1] else None
-    m = Image.new("L", big.size, 0)
-    ImageDraw.Draw(m).ellipse([cx - r, cy - r, cx + r, cy + r], fill=255)
-    stripes.putalpha(ImageChops.multiply(stripes.getchannel("A"), m))
-    big = Image.alpha_composite(big, stripes)
-    d = ImageDraw.Draw(big)
-    d = ImageDraw.Draw(big)
-    # letters: M (wet strip), O O (centre), D (loop strip) with RING inside, thin strokes
-    lw = 9
-    ly0, ly1 = LET_Y0 * 2, LET_Y1 * 2
-    mx = STRIP * 2 * 0.5
-    d.line([(mx - 50, ly1), (mx - 50, ly0), (mx, ly0 + 70), (mx + 50, ly0), (mx + 50, ly1)], fill=rgba(LETTER), width=lw, joint="curve")
-    ox = STRIP * 2 * 1.5
-    for dx in (-40, 40):
-        rr = (ly1 - ly0) / 2
-        d.ellipse([ox + dx - rr * 0.62, ly0, ox + dx + rr * 0.62, ly1], outline=rgba(LETTER), width=lw)
-    dx_ = STRIP * 2 * 2.5 - 46
-    d.line([(dx_, ly0), (dx_, ly1)], fill=rgba(LETTER), width=lw)
-    d.arc([dx_ - 54, ly0, dx_ + 100, ly1], 270, 90, fill=rgba(LETTER), width=lw)
-    d.line([(dx_, ly0 + lw // 2 - 1), (dx_ + 24, ly0 + lw // 2 - 1)], fill=rgba(LETTER), width=lw)
-    d.line([(dx_, ly1 - lw // 2), (dx_ + 24, ly1 - lw // 2)], fill=rgba(LETTER), width=lw)
-    tracked(d, (dx_ + 40, (ly0 + ly1) / 2), "RING", font(FONT_SEMI, 22), rgba(LETTER), track=3)
-    return downsample(big, w, h)
-
-
-def draw_face(im):
-    x0, y0, w, h = FACE_X, 6, PANEL_W, HT - 12
-    m = enclosure(im, x0, y0, w, h, BODY_HI, BODY_LO, PRINT_SOFT)
-    art = face_art(x0, w, h)
-    im.paste(art, (x0, y0), ImageChops.multiply(art.getchannel("A"), m))
-    d = ImageDraw.Draw(im, "RGBA")
-    # the red dip switch bank peeking over the top edge
-    for k, xx in enumerate((x0 + 200, x0 + 312)):
-        d.rounded_rectangle([xx, y0 - 4, xx + 100, y0 + 4], radius=3, fill=rgba(DIP_RED))
-    # knob boxes on the two channel strips
-    for col in (0, 2):
-        cx = cx_of(FACE_X, col)
-        d.rounded_rectangle([cx - 90, 14, cx + 90, 324], radius=26, outline=rgba(PRINT_SOFT, 230), width=3)
-    lab = font(FONT_SEMI, 22)
-    ny1 = K1Y + KNOB // 2 + NAME_DY
-    ny2 = K2Y + KNOB // 2 + NAME_DY
-    for col, (n1, n2) in enumerate((("TIME", "MODIFY"), ("MIX (RAMP)", None), ("LENGTH", "MODIFY"))):
-        cx = cx_of(FACE_X, col)
-        tracked(d, (cx, ny1), n1, lab, rgba(PRINT), track=2)
-        if n2:
-            tracked(d, (cx, ny2), n2, lab, rgba(PRINT), track=2)
-    tracked(d, (cx_of(FACE_X, 1), K2Y + CLOCK_KNOB // 2 + CLOCK_NAME_DY), "CLOCK", lab, rgba(PRINT), track=2)
-    # wet / loop symbols next to the modify labels
-    draw_drop(d, cx_of(FACE_X, 0) - 54, ny2 - 2, 13, rgba(PRINT))
-    draw_ring(d, cx_of(FACE_X, 2) - 60, ny2, 16, rgba(PRINT), 3)
-    # clock scale: each name at the centre of its step's range on the knob (MIDI manual, stepped clock)
-    cx, cy = cx_of(FACE_X, 1), K2Y
-    sf = font(FONT_SEMI, 15)
-    centres = (2, 10, 22, 34.5, 47, 61.5, 76.5, 89.5, 102.5, 115.5, 124.5)
-    for name, v in zip(("2k", "3k", "4k", "6k", "8k", "12k", "16k", "24k", "32k", "48k", "64k"), centres):
-        ang = math.radians(-90 - 150 + 300 * v / 127)
-        tracked(d, (cx + math.cos(ang) * 70, cy + math.sin(ang) * 60), name, sf, rgba(PRINT), track=0.5)
-        d.line([(cx + math.cos(ang) * 46, cy + math.sin(ang) * 46), (cx + math.cos(ang) * 51, cy + math.sin(ang) * 51)],
-               fill=rgba(PRINT), width=2)
-    rcx = cx_of(FACE_X, 1)
-    tracked(d, (rcx, HT - 22), "PRESET", font(FONT_SEMI, 13), rgba(LETTER), track=2.5)
-    # small wet / loop markers by the footswitches
-    draw_drop(d, cx_of(FACE_X, 0) - 64, FS_Y + 26, 12, rgba(LETTER))
-    draw_ring(d, cx_of(FACE_X, 2) + 66, FS_Y + 26, 16, rgba(LETTER), 3)
-
-
-def draw_hidden(im, active):
-    x0, y0, w, h = HID_X, 6, PANEL_W, HT - 12
-    enclosure(im, x0, y0, w, h, HID_BG_TOP, HID_BG_BOT, HID_LINE)
-    d = ImageDraw.Draw(im, "RGBA")
-    # title, in the gutter between the two enclosures (reads bottom to top)
-    title = rotated_text("HIDDEN OPTIONS", font(FONT_SEMI, 19), rgba(HID_TEXT if active else HID_LINE), track=4)
-    im.alpha_composite(title, ((FACE_X + PANEL_W + HID_X) // 2 - title.width // 2, HT // 2 - title.height // 2))
-    d = ImageDraw.Draw(im, "RGBA")
-    # dotted strip separators
-    for col in (1, 2):
-        xx = HID_X + STRIP * col
-        for yy in range(24, HT - 20, 9):
-            d.ellipse([xx - 1, yy, xx + 1, yy + 2], fill=rgba(HID_LINE, 70))
-    lab = font(FONT_SEMI, 19)
-    names = (("STEREO WIDTH", "TONE", "SYNC"), ("RAMP WAVE", "BALANCE", "SPREAD SOLO"), ("FADE", "DIRECT LOOP", "LOOP SIZE"))
-    ny1 = K1Y + KNOB // 2 + NAME_DY
-    ny2 = K2Y + KNOB // 2 + NAME_DY
-    for col in range(3):
-        cx = cx_of(HID_X, col)
-        tracked(d, (cx, ny1), names[col][0], lab, rgba(HID_TEXT), track=1.5)
-        tracked(d, (cx, ny2), names[col][1], lab, rgba(HID_TEXT), track=1.5)
-        tracked(d, (cx, TOG_Y - 44), names[col][2], font(FONT_SEMI, 16), rgba(HID_LINE), track=2)
-    tiny = font(FONT_MED, 12)
-    # stereo width: wider to the right
-    c0 = cx_of(HID_X, 0)
-    for n_, dx in ((1, -1), (3, 1)):
-        for k in range(n_):
-            d.arc([c0 + dx * 58 - 5 - 5 * k, K1Y - 5 - 5 * k, c0 + dx * 58 + 5 + 5 * k, K1Y + 5 + 5 * k],
-                  -55 if dx > 0 else 125, 55 if dx > 0 else 235, fill=rgba(HID_LINE), width=2)
-    # tone: darker clockwise
-    tracked(d, (c0 + 60, K2Y - 40), "DARKER", tiny, rgba(HID_LINE), track=1.5)
-    for k in range(8):
-        ang = 2 * math.pi * k / 8
-        d.line([(c0 - 66 + math.cos(ang) * 5, K2Y + 34 + math.sin(ang) * 5),
-                (c0 - 66 + math.cos(ang) * 9, K2Y + 34 + math.sin(ang) * 9)], fill=rgba(HID_LINE), width=2)
-    # ramp wave: the five shapes around the knob, in knob order (triangle, square, sine, random, smooth random)
-    cw = cx_of(HID_X, 1)
-    for k, (dx, dy) in enumerate(((-66, 30), (-64, -16), (0, -49), (64, -16), (66, 30))):
-        draw_wave(d, k, cw + dx - 11, K1Y + dy - 7, 22, 13, rgba(HID_LINE), 2)
-    # balance: even at noon, wet left, loop right
-    tracked(d, (cw, K2Y - 56), "EVEN", tiny, rgba(HID_LINE), track=1.5)
-    draw_drop(d, cw - 60, K2Y + 30, 10, rgba(HID_LINE))
-    draw_ring(d, cw + 60, K2Y + 32, 13, rgba(HID_LINE), 2)
-    # fade: dots growing to infinity
-    c2 = cx_of(HID_X, 2)
-    for k in range(6):
-        ang = math.radians(-90 - 150 + 300 * k / 5)
-        rr = 2.5 + k * 0.7
-        d.ellipse([c2 + math.cos(ang) * 58 - rr, K1Y + math.sin(ang) * 56 - rr,
-                   c2 + math.cos(ang) * 58 + rr, K1Y + math.sin(ang) * 56 + rr], fill=rgba(HID_LINE, 90 + 30 * k))
-    tracked(d, (c2 + 66, K1Y + 18), "\u221e", font(FONT_SEMI, 22), rgba(HID_LINE), track=0)
-    tracked(d, (c2 - 60, K2Y + 40), "NONE", tiny, rgba(HID_LINE), track=1)
-    tracked(d, (c2 + 58, K2Y + 40), "UNITY", tiny, rgba(HID_LINE), track=1)
-    # bottom row: the footswitch hold functions and the ramp speed
-    for col, txt in ((0, "WET HOLD"), (2, "LOOP HOLD")):
-        tracked(d, (cx_of(HID_X, col), HID_BTN_Y - 56), txt, tiny, rgba(HID_LINE, 190), track=2)
-    tracked(d, (cw, RS_Y + 38 + NAME_DY), "RAMP SPEED", font(FONT_SEMI, 17), rgba(HID_TEXT), track=1.5)
-    tracked(d, (cw, HT - 14), "= MIX WHILE RAMPING", tiny, rgba(HID_LINE, 170), track=1.2)
-
-
-def draw_pedal_tab(active_hidden):
-    im = Image.new("RGBA", (W, HT), (26, 14, 30, 255))
-    bg = linear(W, HT, (40, 22, 46), (18, 10, 22), 90).convert("RGBA")
-    im.alpha_composite(bg)
-    draw_face(im)
-    draw_hidden(im, active_hidden)
-    return im
+def draw_pedal_tab():
+    return CH.background()
 
 
 # --- DIPS ---------------------------------------------------------------------------------------------------------
@@ -764,65 +614,53 @@ LEGEND_ROT = (26, 92)
 
 
 def face_widgets():
-    """PEDAL / HIDDEN tabs (same screen)."""
-    wg = []
+    """PEDAL / HIDDEN tabs (same screen), in FLAT page positions: tools/face3d.py builds the 3D scene from this table
+    and placed() moves every control to where it landed on the baked page."""
+    F, wg = face3d, []
     face_knobs = (("Time", "Modify Wet"), ("Mix", "Clock"), ("Length", "Modify Loop"))
     hid_knobs = (("Width", "Tone"), ("Ramp Wave", "Balance"), ("Fade", "Direct Loop"))
     for col in range(3):
-        for r, ky in enumerate((K1Y, K2Y)):
-            clock = face_knobs[col][r] == "Clock"
-            wg.append(dict(kind="knob", param=face_knobs[col][r], cx=cx_of(FACE_X, col), cy=ky,
-                           size=CLOCK_KNOB if clock else KNOB, strip="knob_clock.png" if clock else "knob_face.png",
-                           pill=CLOCK_PILL_DY if clock else PILL_DY, vcol=PRINT, vbg=(255, 255, 255, 90)))
-            wg.append(dict(kind="knob", param=hid_knobs[col][r], cx=cx_of(HID_X, col), cy=ky, size=KNOB, strip="knob_face.png",
-                           pill=PILL_DY, vcol=HID_TEXT, vbg=(255, 255, 255, 28)))
-    # face toggles with printed legends (touch a legend to select it; drag the lever too)
-    wet_cx, loop_cx, mid_cx = cx_of(FACE_X, 0), cx_of(FACE_X, 2), cx_of(FACE_X, 1)
-    wg.append(dict(kind="lever", param="Wet Mode", cx=wet_cx - 34, cy=TOG_Y, strip="tog3_lcr.png", frames=3))
+        for r, ky in enumerate((F.K1Y, F.K2Y)):
+            for px_, names in ((FACE_X, face_knobs), (HID_X, hid_knobs)):
+                p = names[col][r]
+                wg.append(dict(kind="knob", param=p, cx=cx_of(px_, col), cy=ky, wy=ky + F.WIN_DY + (15 if p == "Clock" else 0), size=F.CLOCK_KNOB if p == "Clock" else F.KNOB, style="pearl", ww=F.WIN_W, wh=F.WIN_H))
+    wg.append(dict(kind="knob", param="Ramp Speed", cx=cx_of(HID_X, 1), cy=F.RS_Y, wy=F.RS_Y + 74, size=F.RAMP_KNOB, style="pearl", ww=F.WIN_W, wh=F.WIN_H))
+    wet, mid, loop = (cx_of(FACE_X, c) for c in range(3))
+
+    def toggle(param, x, y, texts, pos=(-1, 0, 1), s=1.0):
+        wg.append(dict(kind="lever", param=param, cx=x, cy=y, pos=pos, s=s, frames=len(texts)))
+
+    def legend(param, k, n, img, text, x, y, w, h, fg, hi, rotated=False, size=18):
+        wg.append(dict(kind="legend", param=param, idx=k, n=n, x=int(x), y=int(y), w=w, h=h, img=img, text=text, rotated=rotated, fg=fg, hi=hi, size=size, track=0.4 if ">" in text else 1.2))
+
+    toggle("Wet Mode", wet - 44, TOG_Y, (0, 1, 2))
     for k, t in enumerate(("REVERB", "DELAY", "SLIP")):
-        wg.append(dict(kind="legend", param="Wet Mode", idx=k, n=3, x=wet_cx + 4 + k * 28, y=TOG_Y - 46, w=LEGEND_ROT[0], h=LEGEND_ROT[1],
-                       img="lg_wet_%d" % k, text=t, rotated=True, fg=PRINT, hi=PRINT))
-    wg.append(dict(kind="lever", param="Loop Mode", cx=loop_cx - 34, cy=TOG_Y, strip="tog3_rcl.png", frames=3))
+        legend("Wet Mode", k, 3, "lg_wet_%d" % k, t, wet + 2 + k * 30, TOG_Y - 46, 28, 94, F.PLUM, F.PLUM, True, size=19)
+    toggle("Loop Mode", loop - 44, TOG_Y, (0, 1, 2), pos=(1, 0, -1))
     for k, t in enumerate(("STRETCH", "TAPE", "ENV")):
-        idx = 2 - k
-        wg.append(dict(kind="legend", param="Loop Mode", idx=idx, n=3, x=loop_cx + 4 + k * 28, y=TOG_Y - 46, w=LEGEND_ROT[0], h=LEGEND_ROT[1],
-                       img="lg_loop_%d" % idx, text=t, rotated=True, fg=PRINT, hi=PRINT))
-    wg.append(dict(kind="lever", param="Routing", cx=mid_cx, cy=TOG_Y, strip="tog3_lcr.png", frames=3))
-    for k, t in enumerate(("IN", "LOOP+IN", "LOOP")):
-        wg.append(dict(kind="legend", param="Routing", idx=k, n=3, x=mid_cx - 96 + k * 64, y=TOG_Y + 36, w=64, h=26,
-                       img="lg_route_%d" % k, text=t, rotated=False, fg=PRINT, hi=PRINT, size=15))
-    # preset toggle (small) with L / LIVE / R
-    wg.append(dict(kind="lever", param="Preset", cx=mid_cx, cy=FS_Y - 8, strip="tog3_small.png", frames=3, size=52))
-    for k, t in enumerate(("L", "LIVE", "R")):
-        wg.append(dict(kind="legend", param="Preset", idx=k, n=3, x=mid_cx - 28 + (k - 1) * 66, y=FS_Y - 8 - (12 if k != 1 else 56),
-                       w=56, h=24,
-                       img="lg_preset_%d" % k, text=t, rotated=False, fg=LETTER, hi=PRINT, size=14))
-    # footswitches + LEDs
-    # LEDs follow the footswitch parameters directly (0.1.3: the plugin no longer drives LED parameters); the
-    # freeze / overdub colour is a second image shown only while both its switches are on.
-    for col, p, hold, strip, over in ((0, "Wet On", "Freeze", "led_wet.png", "led_freeze.png"),
-                                      (2, "Loop On", "Overdub", "led_loop.png", "led_dub.png")):
-        cx = cx_of(FACE_X, col)
-        wg.append(dict(kind="led", param=p, cx=cx, cy=LED_Y, size=34, strip=strip, frames=2))
-        wg.append(dict(kind="ledover", param=hold, also=p, cx=cx, cy=LED_Y, size=34, img=over))
-        wg.append(dict(kind="stomp", param=p, cx=cx, cy=FS_Y, size=FS))
-    # hidden toggles
-    hid_tog = (("Sync", ("LOOP>WET", "OFF", "WET>LOOP")), ("Spread Solo", ("WET", "BOTH", "LOOP")), ("Loop Size", ("HALF", "FULL")))
-    for col, (p, legends) in enumerate(hid_tog):
-        cx = cx_of(HID_X, col)
-        n = len(legends)
-        strip = "tog3_lcr.png" if n == 3 else "tog2_lr.png"
-        wg.append(dict(kind="lever", param=p, cx=cx, cy=TOG_Y, strip=strip, frames=n))
-        lw = 62 if n == 3 else 80
-        for k, t in enumerate(legends):
-            x = cx - lw * n / 2 + k * lw
-            wg.append(dict(kind="legend", param=p, idx=k, n=n, x=int(x), y=TOG_Y + 40, w=lw, h=24, img="lg_h%d_%d" % (col, k),
-                           text=t, rotated=False, fg=HID_LINE, hi=(150, 96, 156), size=11 if len(t) > 5 else 13))
-    # hold buttons and the ramp speed knob
-    wg.append(dict(kind="button", param="Freeze", cx=cx_of(HID_X, 0), cy=HID_BTN_Y, size=86, on="btn_freeze_on.png", off="btn_freeze_off.png"))
-    wg.append(dict(kind="button", param="Overdub", cx=cx_of(HID_X, 2), cy=HID_BTN_Y, size=86, on="btn_dub_on.png", off="btn_dub_off.png"))
-    wg.append(dict(kind="knob", param="Ramp Speed", cx=cx_of(HID_X, 1), cy=RS_Y, size=76, strip="knob_small.png",
-                   pill=38, vcol=HID_TEXT, vbg=(255, 255, 255, 28)))
+        legend("Loop Mode", 2 - k, 3, "lg_loop_%d" % (2 - k), t, loop + 2 + k * 30, TOG_Y - 46, 28, 94, F.PLUM, F.PLUM, True, size=19)
+    toggle("Routing", mid, TOG_Y, (0, 1, 2))
+    for k, (t, x, w) in enumerate((("IN", -92, 44), ("LOOP+IN", -44, 88), ("LOOP", 48, 52))):
+        legend("Routing", k, 3, "lg_route_%d" % k, t, mid + x, F.LEG_Y - 14, w, 28, F.PLUM, F.PLUM)
+    toggle("Preset", mid, F.PRE_Y, (0, 1, 2), s=0.8)
+    for k, (t, x, y, w) in enumerate((("L", -72, F.PRE_Y - 14, 36), ("LIVE", -30, F.PRE_Y - 57, 60), ("R", 36, F.PRE_Y - 14, 36))):
+        legend("Preset", k, 3, "lg_preset_%d" % k, t, mid + x, y, w, 28, F.CREAM, F.PLUM)
+    # LEDs follow the footswitch parameters; the freeze / overdub colour is a second image shown while both switches are on
+    for col, p, hold, colors, strip, over in ((0, "Wet On", "Freeze", [RED_LED, (170, 205, 255)], "led_wet.png", "led_freeze.png"),
+                                              (2, "Loop On", "Overdub", [RED_LED, (255, 160, 40)], "led_loop.png", "led_dub.png")):
+        x = cx_of(FACE_X, col)
+        wg.append(dict(kind="led", param=p, cx=x, cy=LED_Y, colors=colors, strip=strip, frames=2))
+        wg.append(dict(kind="ledover", param=hold, also=p, base=p, cx=x, cy=LED_Y, img=over))
+        wg.append(dict(kind="stomp", param=p, cx=x, cy=FS_Y, size=FS))
+    for col, (p, legends) in enumerate((("Sync", (("LOOP>WET", -88, 83), ("OFF", -24, 48), ("WET>LOOP", 8, 83))),
+                                        ("Spread Solo", (("WET", -82, 48), ("BOTH", -28, 56), ("LOOP", 32, 54))),
+                                        ("Loop Size", (("HALF", -72, 60), ("FULL", 12, 60))))):
+        x, n = cx_of(HID_X, col), len(legends)
+        toggle(p, x, TOG_Y, legends, (-1, 0, 1) if n == 3 else (-1, 1))
+        for k, (t, dx, w) in enumerate(legends):
+            legend(p, k, n, "lg_h%d_%d" % (col, k), t, x + dx, F.LEG_Y - 14 + (28 if col == 0 and k == 1 else 0), w, 28, F.HLINE, (150, 84, 156), size=17 if ">" in t else 18)
+    wg.append(dict(kind="button", param="Freeze", cx=cx_of(HID_X, 0), cy=F.KEY_Y, size=104, sizes=[16.5], text="FREEZE", lit=(150, 196, 255), ink=F.HTEXT, ink_on=(40, 14, 44), on="btn_freeze_on.png", off="btn_freeze_off.png"))
+    wg.append(dict(kind="button", param="Overdub", cx=cx_of(HID_X, 2), cy=F.KEY_Y, size=104, sizes=[16.5], text="OVERDUB", lit=(255, 150, 50), ink=F.HTEXT, ink_on=(40, 14, 44), on="btn_dub_on.png", off="btn_dub_off.png"))
     return wg
 
 
@@ -883,6 +721,7 @@ def acts(overlay, qlink=True, double_click=True):
 
 
 VAL_H = 22
+VALUE_COL = (255, 238, 250)
 
 
 def knob_cell_def(strip, size, vcol, vbg_png, pill_dy):
@@ -916,7 +755,9 @@ def build_tui(widgets_by_tab, bgs, cell_defs):
             p = wd["param"]
             remap = [("Data", H(p))]
             k = wd["kind"]
-            if k == "knob":
+            if skin.baked(wd):
+                ch.append(skin.entry_for(wd, H, remap))
+            elif k == "knob":
                 name = cell_name(wd)
                 cw, chh = cell_defs_size[name]
                 ch.append(entry(p, name, obj(("version", 1), ("handleName", "Data")),
@@ -951,8 +792,8 @@ def build_tui(widgets_by_tab, bgs, cell_defs):
         return ch
 
     tabs = []
-    specs = [("PEDAL", 0, "bg_pedal.png", widgets_by_tab["face"], [face_qrect(FACE_X, c) for c in range(3)]),
-             ("HIDDEN", 1, "bg_hidden.png", widgets_by_tab["face"], [face_qrect(HID_X, c) for c in range(3)]),
+    specs = [("PEDAL", 0, "bg_pedal.png", widgets_by_tab["face"], [skin.qrect(widgets_by_tab["face"], c, ch=CH) for c in FACE_COLS]),
+             ("HIDDEN", 1, "bg_pedal.png", widgets_by_tab["face"], [skin.qrect(widgets_by_tab["face"], c, ch=CH) for c in HID_COLS]),
              ("DIPS", 2, "bg_dips.png", widgets_by_tab["dips"], [dip_qrect(g) for g in range(4)]),
              ("MIDI", 3, "bg_midi.png", widgets_by_tab["midi"], [midi_qrect()])]
     for name, fk, bg, widgets, rects in specs:
@@ -985,9 +826,10 @@ def cell_name(wd):
     return "knob_%s_%d_%d" % (wd["strip"].split(".")[0], wd["size"], wd["pill"]) + ("_dark" if wd["vcol"] == HID_TEXT else "")
 
 
-def face_qrect(panel_x, col):
-    cx = cx_of(panel_x, col)
-    return "%d %d %d %d" % (cx - 98, 10, 196, HT - 20)
+FACE_COLS = [["Time", "Modify Wet", "Wet Mode", "Wet On"], ["Mix", "Clock", "Routing", "Preset"],
+             ["Length", "Modify Loop", "Loop Mode", "Loop On"]]
+HID_COLS = [["Width", "Tone", "Sync", "Freeze"], ["Ramp Wave", "Balance", "Spread Solo", "Ramp Speed"],
+            ["Fade", "Direct Loop", "Loop Size", "Overdub"]]
 
 
 def dip_qrect(g):
@@ -1016,13 +858,9 @@ def build_qlinks():
                 m[13 + c - 4 * r] = P[p]
         return Obj(("Q-Link %d" % q, m.get(q, -1)) for q in range(1, 17))
 
-    face = [["Time", "Modify Wet", "Wet Mode", "Wet On"], ["Mix", "Clock", "Routing", "Preset"],
-            ["Length", "Modify Loop", "Loop Mode", "Loop On"]]
-    hidden = [["Width", "Tone", "Sync", "Freeze"], ["Ramp Wave", "Balance", "Spread Solo", "Ramp Speed"],
-              ["Fade", "Direct Loop", "Loop Size", "Overdub"]]
     dips = [DIP_BANKS[0][1][0:4], DIP_BANKS[0][1][4:8], DIP_BANKS[1][1][0:4], DIP_BANKS[1][1][4:8]]
-    entries = [obj(("Tab", 1), ("SubTab", 1), ("Bank Direction", "Column"), ("Q-Links", qmap_cols(face))),
-               obj(("Tab", 2), ("SubTab", 1), ("Bank Direction", "Column"), ("Q-Links", qmap_cols(hidden))),
+    entries = [obj(("Tab", 1), ("SubTab", 1), ("Bank Direction", "Column"), ("Q-Links", qmap_cols(FACE_COLS))),
+               obj(("Tab", 2), ("SubTab", 1), ("Bank Direction", "Column"), ("Q-Links", qmap_cols(HID_COLS))),
                obj(("Tab", 3), ("SubTab", 1), ("Bank Direction", "RowTopDown"), ("Q-Links", qmap_rows(dips))),
                obj(("Tab", 4), ("SubTab", 1), ("Bank Direction", "RowTopDown"),
                    ("Q-Links", qmap_rows([["Clk Div Wet", "Clk Div Loop", "Expression", "MIDI Ch"]]))),
@@ -1070,7 +908,9 @@ def render_preview(bg, widgets, assets, qrect=None):
     vf = font(FONT_SEMI, 17)
     for wd in widgets:
         p, k = wd["param"], wd["kind"]
-        if k == "knob":
+        if skin.baked(wd):
+            skin.preview(im, wd, assets, norm_of, DEMO_TEXT.get(p, str(DEMO.get(p, ""))), font(FONT_SEMI, 21), VALUE_COL)
+        elif k == "knob":
             s = wd["size"]
             fi = int(round(norm_of(p) * 126))
             im.alpha_composite(frame(assets[wd["strip"]], fi, 127), (wd["cx"] - s // 2, wd["cy"] - s // 2))
@@ -1139,11 +979,18 @@ def main():
     ap.add_argument("params")
     ap.add_argument("out")
     ap.add_argument("--preview")
+    ap.add_argument("--scene", help="only write the 3D scene for tools/stomp3d/bake.py into this folder")
     ap.add_argument("--marker-font", default="sedgwick", help="sedgwick (ships) or a path to a font for mock-ups only")
     a = ap.parse_args()
     if a.marker_font != "sedgwick":
         bent_board.set_marker_font("slopdogz", a.marker_font)
     check_params(a.params)
+    if a.scene:
+        face3d.build(face_widgets()).export(a.scene)
+        return
+    global CH
+    CH = stomp3d.Chassis(CHASSIS)
+    face = skin.place(CH, face_widgets())
     if os.path.isdir(a.out):
         shutil.rmtree(a.out)
     os.makedirs(a.out)
@@ -1153,29 +1000,8 @@ def main():
         assets[name] = im
         im.save(os.path.join(a.out, name), optimize=True)
 
-    save("knob_face.png", knob_strip(KNOB))
-    save("knob_clock.png", knob_strip(CLOCK_KNOB))
-    save("knob_small.png", knob_strip(76))
     save("knob_mid.png", knob_strip(MIDI_KNOB))
-    save("tog3_lcr.png", toggle_strip(TOG, [-1, 0, 1]))
-    save("tog3_rcl.png", toggle_strip(TOG, [1, 0, -1]))
-    save("tog2_lr.png", toggle_strip(TOG, [-1, 1]))
-    save("tog3_small.png", toggle_strip(52, [-1, 0, 1]))
-    save("stomp_off.png", stomp(FS))
-    save("stomp_on.png", stomp(FS, pressed=True))
-    save("led_wet.png", led_strip(34, [None, RED_LED]))
-    save("led_freeze.png", led_strip(34, [(255, 210, 240)]))
-    save("led_loop.png", led_strip(34, [(120, 70, 96), RED_LED]))      # off = always listening: a faint glow
-    save("led_dub.png", led_strip(34, [(255, 160, 40)]))
-    for wd in face_widgets():
-        if wd["kind"] == "legend":
-            for on in (0, 1):
-                save(wd["img"] + ("_on.png" if on else "_off.png"),
-                     label_button(wd["text"], on, wd["w"], wd["h"], wd["rotated"], (wd["fg"], wd["hi"]), wd.get("size", 15)))
-    save("btn_freeze_on.png", round_button(86, "FREEZE", True, (176, 214, 255)))
-    save("btn_freeze_off.png", round_button(86, "FREEZE", False, (176, 214, 255)))
-    save("btn_dub_on.png", round_button(86, "OVERDUB", True, (255, 160, 60)))
-    save("btn_dub_off.png", round_button(86, "OVERDUB", False, (255, 160, 60)))
+    skin.save_parts(CH, face, save, {"pearl": dict(color=(92, 36, 98), width=4.4, edge=(255, 246, 253, 150))}, FONT_SEMI)
     # TAP and SAVE act on every touch (the parameter just flips), so both images are the same
     tap_img = round_button(110, "TAP", False, (255, 120, 110), ring=PRINT, off_fill=PRINT, off_text=(255, 236, 246))
     save("btn_tap_on.png", tap_img)
@@ -1192,15 +1018,15 @@ def main():
         ImageDraw.Draw(big).rounded_rectangle([0, 0, 96 * SS - 1, VAL_H * SS - 1], radius=VAL_H * SS // 2, fill=rgba_)
         save(name, downsample(big, 96, VAL_H))
 
-    bg_pedal, bg_hidden = draw_pedal_tab(False), draw_pedal_tab(True)
+    bg_pedal = draw_pedal_tab()
     bg_dips, bg_midi = draw_dips_tab(), draw_midi_tab()
     # Value pills are printed into the backgrounds (an Image widget under the value label was not drawn on the MPC)
-    for bg, widgets in ((bg_pedal, face_widgets()), (bg_hidden, face_widgets()), (bg_midi, midi_widgets())):
+    for bg, widgets in ((bg_midi, midi_widgets()),):
         for wd in widgets:
             if wd["kind"] == "knob":
                 pill = assets["pill_val_dark.png" if wd["vcol"] == HID_TEXT else "pill_val.png"]
                 bg.alpha_composite(pill, (wd["cx"] - 48, wd["cy"] - wd["size"] // 2 + wd["size"] + wd["pill"]))
-    for n, im in (("bg_pedal.png", bg_pedal), ("bg_hidden.png", bg_hidden), ("bg_dips.png", bg_dips), ("bg_midi.png", bg_midi)):
+    for n, im in (("bg_pedal.png", bg_pedal), ("bg_dips.png", bg_dips), ("bg_midi.png", bg_midi)):
         im.convert("RGB").save(os.path.join(a.out, n), optimize=True)
 
     # BENT page: the circuit-bent board (tools/bent_board.py + tools/bent_spec.py)
@@ -1210,7 +1036,7 @@ def main():
         save(n, im)
 
     cell_defs = {}
-    for wd in face_widgets() + midi_widgets():
+    for wd in midi_widgets():
         if wd["kind"] == "knob":
             dark = wd["vcol"] == HID_TEXT
             name = cell_name(wd)
@@ -1222,7 +1048,8 @@ def main():
         if wd["kind"] == "lever":
             name = "lever_%s" % wd["strip"].split(".")[0]
             cell_defs[name] = lever_def(wd["strip"], wd.get("size", TOG), wd["frames"])
-    tui = build_tui({"face": face_widgets(), "dips": dips_widgets(), "midi": midi_widgets()}, None, cell_defs)
+    cell_defs.update(skin.defs(face, VALUE_COL))
+    tui = build_tui({"face": face, "dips": dips_widgets(), "midi": midi_widgets()}, None, cell_defs)
     with open(os.path.join(a.out, "TUI.json"), "w", encoding="utf-8", newline="\n") as f:
         f.write(dump_json(tui) + "\n")
     with open(os.path.join(a.out, "Q-Links.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -1230,8 +1057,8 @@ def main():
 
     if a.preview:
         os.makedirs(a.preview, exist_ok=True)
-        for name, bg, wg, qr in (("PEDAL", bg_pedal, face_widgets(), face_qrect(FACE_X, 0)),
-                                 ("HIDDEN", bg_hidden, face_widgets(), face_qrect(HID_X, 1)),
+        for name, bg, wg, qr in (("PEDAL (clean)", bg_pedal, face, None), ("PEDAL", bg_pedal, face, skin.qrect(face, FACE_COLS[0], ch=CH)),
+                                 ("HIDDEN", bg_pedal, face, skin.qrect(face, HID_COLS[1], ch=CH)),
                                  ("DIPS", bg_dips, dips_widgets(), dip_qrect(0)),
                                  ("MIDI", bg_midi, midi_widgets(), midi_qrect())):
             render_preview(bg, wg, assets, qr).convert("RGB").save(os.path.join(a.preview, "MoodRing - %s.png" % name))

@@ -364,7 +364,7 @@ private:
         i.name = "MoodRing";
         i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('M', 'd', 'R', 'g');   // == "uid" in plugin.json
-        i.version = 3020;
+        i.version = 4000;
         i.isInstrument = false;
         i.numInputs = 2;
         i.numOutputs = 2;

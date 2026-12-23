@@ -96,3 +96,10 @@ save/load on another; ThreadSanitizer finds no race in MoodRing's code (the ones
 framework's own prepare/sample-rate flags, shared by every SDK plugin).
 
 The two LED parameters (indices 50, 51) stay in the list so saved projects keep their order; nothing writes them.
+
+## 3D face (0.4.0, 2026-12-22)
+
+Skin only; `skins/Q-Links.json` is byte-identical to 0.3.2's. PEDAL and HIDDEN are one baked page: `tools/face3d.py` holds the
+artwork and the flat positions, `tools/stomp3d/` is the family kit (its README has the loop), `tools/chassis/` the checked-in
+results. Re-bake with `python tools/stomp3d/bake.py` (Blender 5.1); `build_all.py` never needs Blender. LOOP>WET and WET>LOOP
+stand on one line with OFF under them, because the three words at a readable size do not fit side by side.
